@@ -1,0 +1,227 @@
+namespace visortube
+
+// A GTK parent owns its children. The window stores only borrowed widget
+// references, plus a session, a cancellable and the current search.
+fn tr(win: u64, es: str, en: str) -> str needs { G } {
+    if G.get(win, c"es") == 1 { es.clone() } else { en.clone() }
+}
+
+fn z(s: str) -> std.ffi.CStr needs { std.mem.Arena } {
+    std.ffi.CStr.from_str(s) ?? c""
+}
+
+fn note(win: u64, message: str, error: bool) needs { G } {
+    let line = G.get(win, c"status")
+    provide { std.mem.Arena } {
+        G.label_text(line, z(message))
+        if error { G.style(line, c"problem") } else { G.unstyle(line, c"problem") }
+    }
+}
+
+fn label(s: str, style: std.ffi.CStr) -> u64 needs { G } {
+    provide { std.mem.Arena } {
+        let w = G.label(z(s))
+        G.align(w, 0.0)
+        G.ellipsize(w, 3)
+        G.style(w, style)
+        w
+    }
+}
+
+fn image(icon: std.ffi.CStr, size: i32) -> u64 needs { G } {
+    let w = G.image(icon)
+    G.pixels(w, size)
+    w
+}
+
+fn column(gap: i32) -> u64 needs { G } {
+    G.box_new(1, gap)
+}
+
+fn action(obj: u64, signal: std.ffi.CStr, callback: u64, win: u64) needs { G } {
+    let _id = G.connect(obj, signal, callback, win, 0, 0)
+}
+
+fn layout(win: u64) needs { G } {
+    let body = column(0)
+    G.style(body, c"body")
+    G.child(win, body)
+
+    let top = G.box_new(0, 10)
+    G.style(top, c"top")
+    G.append(body, top)
+    let mark = image(c"media-playback-start-symbolic", 22)
+    G.style(mark, c"mark")
+    G.append(top, mark)
+    let title = label("VisorTube", c"brand")
+    G.width(title, 1)
+    G.append(top, title)
+    G.append(top, label(tr(win, "Reproductor  ·  mpv", "Player  ·  mpv"), c"tag"))
+
+    let bar = G.box_new(0, 10)
+    G.style(bar, c"bar")
+    G.append(body, bar)
+    let entry = G.entry()
+    G.put(win, c"entry", entry)
+    G.width(entry, 1)
+    G.max_length(entry, 1024)
+    G.entry_icon(entry, 0, c"system-search-symbolic")
+    let hint = tr(win, "Buscar en YouTube o pegar un enlace", "Search YouTube or paste a link")
+    provide { std.mem.Arena } {
+        G.placeholder(entry, z(hint))
+        G.tooltip(entry, z("$hint  ·  Ctrl+L"))
+    }
+    G.append(bar, entry)
+    action(entry, c"activate", G.submit_fn().raw(), win)
+    let button = G.button(c"")
+    G.style(button, c"search")
+    G.put(win, c"button", button)
+    G.append(bar, button)
+    action(button, c"clicked", G.submit_fn().raw(), win)
+
+    let activity = G.box_new(0, 10)
+    G.style(activity, c"activity")
+    let spinner = G.spinner()
+    G.put(win, c"spinner", spinner)
+    G.append(activity, spinner)
+    let status = label("", c"status")
+    G.width(status, 1)
+    G.put(win, c"status", status)
+    G.append(activity, status)
+    G.append(body, activity)
+    busy(win, false)
+
+    let empty = column(9)
+    G.put(win, c"empty", empty)
+    G.height(empty, 1)
+    G.valign(empty, 3)
+    G.halign(empty, 3)
+    let icon = image(c"video-x-generic-symbolic", 44)
+    G.style(icon, c"hero")
+    G.append(empty, icon)
+    let lead = label(tr(win, "¿Qué quieres ver?", "What would you like to watch?"), c"lead")
+    G.halign(lead, 3)
+    G.append(empty, lead)
+    let detail = label(tr(win, "Escribe un tema o pega la URL de un vídeo.", "Enter a topic or paste a video URL."), c"subtle")
+    G.halign(detail, 3)
+    G.append(empty, detail)
+    G.append(body, empty)
+
+    let scroll = G.scroll()
+    G.scroll_policy(scroll, 2, 1)
+    G.put(win, c"scroll", scroll)
+    G.height(scroll, 1)
+    G.visible(scroll, 0)
+    let list = G.list_new()
+    G.list_mode(list, 0)
+    G.put(win, c"list", list)
+    G.style(list, c"results")
+    action(list, c"row-activated", G.activate_fn().raw(), win)
+    G.scroll_child(scroll, list)
+    G.append(body, scroll)
+
+    let foot = G.box_new(0, 12)
+    G.style(foot, c"footer")
+    let keys = label(tr(win, "Ctrl+L   Buscar      Intro   Abrir      Esc   Cancelar", "Ctrl+L   Search      Enter   Open      Esc   Cancel"), c"subtle")
+    G.width(keys, 1)
+    G.append(foot, keys)
+    G.append(foot, label(tr(win, "Sin historial local", "No local history"), c"subtle"))
+    G.append(body, foot)
+    let ctl = G.key_controller()
+    G.phase(ctl, 1)
+    action(ctl, c"key-pressed", G.key_fn().raw(), win)
+    G.controller(win, ctl)
+}
+
+@c_fn("vt_close")
+pub fn close_window(_sender: u64, win: u64) -> i32 needs { G } {
+    G.quit(G.get(win, c"loop"))
+    1
+}
+
+@c_fn("vt_key")
+pub fn key_pressed(_ctl: u64, key: u32, _code: u32, mods: u32, win: u64) -> i32 needs { G } {
+    if (mods & 4) != 0 && (key == 113 || key == 81) {
+        G.quit(G.get(win, c"loop"))
+        return 1
+    }
+    if key == 65364 && G.get(win, c"search") == 0 {
+        let focused = G.focused(win)
+        let entry = G.get(win, c"entry")
+        if focused != 0 && (focused == entry || G.descendant(focused, entry) != 0) {
+            let item = G.first(G.get(win, c"list"))
+            if item != 0 { return G.focus(item) }
+        }
+    }
+    if key == 65307 && G.get(win, c"search") != 0 {
+        cancel_search(win)
+        return 1
+    }
+    if (mods & 4) != 0 && (key == 108 || key == 76) {
+        let entry = G.get(win, c"entry")
+        let _focused = G.focus(entry)
+        G.select_range(entry, 0, -1)
+        return 1
+    }
+    0
+}
+
+priv fn start(spanish: bool, initial: str, thumbs: bool) -> bool needs { G } {
+    G.name(c"visortube")
+    G.app_name(c"VisorTube")
+    if G.init() == 0 { return false }
+    apply_theme()
+    let win = G.window()
+    let handle = G.loop_new(0, 0)
+    defer G.loop_unref(handle)
+    defer G.destroy(win)
+    G.put(win, c"loop", handle)
+    if spanish { G.put(win, c"es", 1) }
+    if thumbs {
+        let session = G.session()
+        G.timeout(session, 8)
+        G.put(win, c"session", session)
+    }
+    G.size(win, 860, 680)
+    G.min_size(win, 460, 335)
+    G.title(win, c"VisorTube")
+    G.icon(win, c"visortube")
+    action(win, c"close-request", G.close_fn().raw(), win)
+    layout(win)
+    G.present(win)
+    let entry = G.get(win, c"entry")
+    let _focused = G.focus(entry)
+    if !initial.is_empty() {
+        provide { std.mem.Arena } { G.value(entry, z(initial)) }
+        submit(win, entry)
+    }
+    G.run(handle)
+    G.put(win, c"closed", 1)
+    stop_search(win)
+    stop_images(win)
+    let session = G.get(win, c"session")
+    if session != 0 { G.unref(session) }
+    true
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let argv = std.os.args()
+        let lang = std.sys.Env.var("VISORTUBE_LANG") ?? (std.sys.Env.var("LANG") ?? "en")
+        let thumbs = (std.sys.Env.var("VISORTUBE_THUMBNAILS") ?? "1") != "0"
+        let initial = std.text.join(argv, " ")
+        if initial == "--version" {
+            std.sys.Stdio.write_out("VisorTube 0.1.0\n")?
+            return
+        }
+        if initial == "--help" || initial == "-h" {
+            std.sys.Stdio.write_out("visortube [YouTube video URL | search words]\nCtrl+L  Search    Esc  Cancel    Ctrl+Q  Quit\nVISORTUBE_LANG=es|en  VISORTUBE_THUMBNAILS=0|1\n")?
+            return
+        }
+        let ok = provide { G } { start(lang.starts_with("es"), initial, thumbs) }
+        if !ok {
+            std.sys.Stdio.eprintln("VisorTube needs a graphical desktop (Wayland or X11).")
+            std.sys.Process.exit(1)
+        }
+    }
+}

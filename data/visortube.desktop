@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=VisorTube
+GenericName=YouTube video player
+GenericName[es]=Reproductor de vídeos de YouTube
+Comment=Search on YouTube and watch videos with mpv
+Comment[es]=Busca en YouTube y reproduce vídeos con mpv
+Categories=AudioVideo;Video;Player;
+Keywords=YouTube;mpv;video;search;
+Keywords[es]=YouTube;mpv;vídeos;buscar;
+Icon=visortube
+Exec=visortube
+StartupWMClass=visortube
+Terminal=false
+StartupNotify=false

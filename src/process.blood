@@ -1,0 +1,162 @@
+namespace visortube
+
+// GSubprocess copies the vector synchronously. Arguments are separate
+// NUL-terminated strings. Neither user input nor video metadata is a shell command.
+fn spawn(args: Vec<str>, flags: i32) -> u64 needs { G } {
+    if args.is_empty() { return 0 }
+    provide { std.mem.Arena } {
+        try {
+            let argv = Vec.new<u64>()
+            for arg in args {
+                let item = std.ffi.CStr.from_str(arg)?
+                argv.push(item.as_ptr())
+            }
+            argv.push(0)
+            G.spawn(argv, flags, 0)
+        } catch { std.Malformed { .. } => 0u64 }
+    }
+}
+
+fn busy(win: u64, pending: bool) needs { G } {
+    let spinner = G.get(win, c"spinner")
+    let state = if pending { 1i32 } else { 0i32 }
+    G.visible(spinner, state)
+    G.spinning(spinner, state)
+    let button = G.get(win, c"button")
+    let caption = if pending { tr(win, "Cancelar", "Cancel") } else { tr(win, "Buscar", "Search") }
+    provide { std.mem.Arena } { G.button_label(button, z(caption)) }
+}
+
+fn clear_timer(win: u64) needs { G } {
+    let timer = G.get(win, c"alarm")
+    if timer != 0 {
+        G.put(win, c"alarm", 0)
+        let _ok = G.stop_timer(timer.to_u32())
+    }
+}
+
+fn stop_search(win: u64) needs { G } {
+    clear_timer(win)
+    let p = G.get(win, c"search")
+    if p != 0 {
+        G.put(win, c"search", 0)
+        G.stop(p)
+    }
+}
+
+fn cancel_search(win: u64) needs { G } {
+    stop_search(win)
+    busy(win, false)
+    note(win, tr(win, "Búsqueda cancelada.", "Search cancelled."), false)
+}
+
+@c_fn("vt_timeout")
+pub fn expired(win: u64) -> i32 needs { G } {
+    G.put(win, c"alarm", 0)
+    stop_search(win)
+    busy(win, false)
+    note(win, tr(win, "YouTube tarda en responder. Vuelve a intentarlo.", "YouTube took too long to respond. Try again."), true)
+    0
+}
+
+fn read_output(bytes: u64) -> str needs { G } {
+    let size = G.bytes_size(bytes)
+    if size == 0 || size > 8388608 { return "" }
+    let copy = G.duplicate(G.bytes_data(bytes, 0), size)
+    defer G.free(copy.as_ptr())
+    copy.to_str() ?? ""
+}
+
+@c_fn("vt_results")
+pub fn found(p: u64, result: u64, win: u64) needs { G } {
+    defer G.unref(win)
+    defer G.unref(p)
+    let out = [0u64]
+    let ok = G.collected(p, result, mut out, 0, 0)
+    let bytes = out[0]
+    defer { if bytes != 0 { G.bytes_drop(bytes) } }
+    // A previous request may complete after cancellation or a second search.
+    if G.get(win, c"closed") != 0 || G.get(win, c"search") != p { return }
+    clear_timer(win)
+    G.put(win, c"search", 0)
+    busy(win, false)
+    if ok == 0 || G.success(p) == 0 || bytes == 0 {
+        note(win, tr(win, "No se pudo buscar. Revisa la conexión y la versión de yt-dlp.", "Search failed. Check your connection and yt-dlp version."), true)
+        return
+    }
+    let rows = results(read_output(bytes))
+    show_results(win, rows)
+}
+
+@c_fn("vt_finish")
+pub fn playback_finished(p: u64, result: u64, win: u64) needs { G } {
+    defer G.unref(win)
+    defer G.unref(p)
+    let ok = G.waited(p, result, 0)
+    if G.get(win, c"closed") != 0 || G.get(win, c"player") != p { return }
+    G.put(win, c"player", 0)
+    if ok == 0 || G.success(p) == 0 {
+        note(win, tr(win, "mpv no pudo abrir el vídeo. Comprueba el enlace y actualiza yt-dlp.", "mpv could not open this video. Check the URL and update yt-dlp."), true)
+    } else {
+        note(win, tr(win, "Reproducción finalizada.", "Playback finished."), false)
+    }
+}
+
+fn play(win: u64, id: str) needs { G } {
+    stop_search(win)
+    busy(win, false)
+    let p = spawn(player_args(id), 32)
+    if p == 0 {
+        note(win, tr(win, "No se pudo iniciar mpv. Comprueba su instalación.", "Could not start mpv. Check that it is installed."), true)
+        return
+    }
+    G.put(win, c"player", p)
+    G.wait_async(p, 0, G.finish_fn().raw(), G.retain(win))
+    note(win, tr(win, "Abriendo el vídeo en mpv…", "Opening video in mpv…"), false)
+}
+
+fn search(win: u64, query: str) needs { G } {
+    stop_search(win)
+    G.put(win, c"player", 0)
+    let p = spawn(search_args(query), 36)
+    if p == 0 {
+        busy(win, false)
+        note(win, tr(win, "No se encuentra yt-dlp. Instálalo para buscar.", "yt-dlp was not found. Install it to search."), true)
+        return
+    }
+    G.put(win, c"search", p)
+    busy(win, true)
+    note(win, tr(win, "Buscando en YouTube…", "Searching YouTube…"), false)
+    let alarm = G.timer(35, G.timeout_fn().raw(), win)
+    G.put(win, c"alarm", alarm.to_u64())
+    G.capture(p, 0, 0, G.results_fn().raw(), G.retain(win))
+}
+
+fn submit(win: u64, sender: u64) needs { G } {
+    if G.get(win, c"button") == sender && G.get(win, c"search") != 0 {
+        cancel_search(win)
+        return
+    }
+    let entry = G.get(win, c"entry")
+    let text = G.text(entry).to_str() ?? ""
+    match request(text) {
+        .Empty => {
+            let _ok = G.focus(entry)
+            note(win, tr(win, "Escribe un tema o pega un enlace de YouTube.", "Enter a topic or paste a YouTube link."), false)
+        },
+        .Invalid => note(win, tr(win, "Enlace no válido. Usa un vídeo de YouTube o una búsqueda.", "Invalid link. Use a YouTube video link or a search term."), true),
+        .Watch(id) => play(win, id),
+        .Search(query) => search(win, query),
+    }
+}
+
+@c_fn("vt_submit")
+pub fn submitted(sender: u64, win: u64) needs { G } {
+    submit(win, sender)
+}
+
+@c_fn("vt_activate")
+pub fn row_activated(_list: u64, row: u64, win: u64) needs { G } {
+    let id = G.get_name(row).to_str() ?? ""
+    if valid_id(id) { play(win, id) }
+}

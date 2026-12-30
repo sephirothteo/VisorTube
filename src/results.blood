@@ -1,0 +1,127 @@
+namespace visortube
+
+fn stop_images(win: u64) needs { G } {
+    let cancel = G.get(win, c"images")
+    if cancel != 0 {
+        G.put(win, c"images", 0)
+        G.cancel(cancel)
+        G.unref(cancel)
+    }
+}
+
+@c_fn("vt_image")
+pub fn image_ready(session: u64, result: u64, picture: u64) needs { G } {
+    // Each pending request retains its own picture, even when its row goes away.
+    defer G.unref(picture)
+    let bytes = G.receive(session, result, 0)
+    if bytes == 0 { return }
+    defer G.bytes_drop(bytes)
+    if G.bytes_size(bytes) > 524288 { return }
+    let texture = G.texture(bytes, 0)
+    if texture != 0 {
+        G.paint(picture, texture)
+        G.unref(texture)
+    }
+}
+
+fn load_cover(win: u64, picture: u64, id: str) needs { G } {
+    let session = G.get(win, c"session")
+    if session == 0 || !valid_id(id) { return }
+    let url = "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+    let msg = provide { std.mem.Arena } { G.message(c"GET", z(url)) }
+    if msg == 0 { return }
+    // Only the fixed thumbnail origin. Do not follow redirects or reuse credentials.
+    G.flags(msg, 18)
+    G.send(session, msg, 0, G.get(win, c"images"), G.image_fn().raw(), G.retain(picture))
+    G.unref(msg)
+}
+
+fn cover(win: u64, video: Video) -> u64 needs { G } {
+    let layer = G.overlay()
+    G.clip(layer, 1)
+    G.style(layer, c"cover")
+    let fallback = image(c"media-playback-start-symbolic", 24)
+    G.min_size(fallback, 144, 81)
+    G.base(layer, fallback)
+    let picture = G.picture()
+    G.fit(picture, 2)
+    G.layer(layer, picture)
+    load_cover(win, picture, video.id)
+    let length = if video.live { tr(win, "DIRECTO", "LIVE") } else { video.duration.clone() }
+    if !length.is_empty() && length.len() < 12 {
+        let badge = label(length, c"duration")
+        if video.live { G.style(badge, c"live") }
+        G.halign(badge, 2)
+        G.valign(badge, 2)
+        G.layer(layer, badge)
+    }
+    layer
+}
+
+@c_fn("vt_copy")
+pub fn copy_url(button: u64, win: u64) needs { G } {
+    let id = G.get_name(button).to_str() ?? ""
+    if !valid_id(id) { return }
+    provide { std.mem.Arena } { G.copy(G.clipboard(win), z(watch_url(id))) }
+    note(win, tr(win, "Enlace copiado.", "Link copied."), false)
+}
+
+fn result_row(win: u64, video: Video) -> u64 needs { G } {
+    let row = G.row()
+    let content = G.box_new(0, 16)
+    let lines = column(6)
+    G.width(lines, 1)
+    G.valign(lines, 3)
+    let title = label(video.title, c"title")
+    G.lines(title, 2)
+    G.wrap(title, 1)
+    G.wrap_mode(title, 2)
+    G.append(lines, title)
+    if !video.channel.is_empty() { G.append(lines, label(video.channel, c"channel")) }
+    G.append(content, cover(win, video))
+    G.append(content, lines)
+    let copy = G.icon_button(c"edit-copy-symbolic")
+    G.valign(copy, 3)
+    G.style(copy, c"copy")
+    provide { std.mem.Arena } {
+        G.tooltip(copy, z(tr(win, "Copiar enlace", "Copy link")))
+        G.set_name(copy, z(video.id))
+    }
+    action(copy, c"clicked", G.copy_fn().raw(), win)
+    G.append(content, copy)
+    let arrow = image(c"media-playback-start-symbolic", 18)
+    G.style(arrow, c"play")
+    G.append(content, arrow)
+    G.row_child(row, content)
+    provide { std.mem.Arena } {
+        G.set_name(row, z(video.id))
+        G.tooltip(row, z(video.title))
+    }
+    row
+}
+
+fn show_results(win: u64, rows: Vec<Video>) needs { G } {
+    stop_images(win)
+    let list = G.get(win, c"list")
+    loop {
+        let child = G.first(list)
+        if child == 0 { break }
+        G.list_remove(list, child)
+    }
+    let empty = G.get(win, c"empty")
+    let scroll = G.get(win, c"scroll")
+    let n = rows.len()
+    if n == 0 {
+        G.visible(scroll, 0)
+        G.visible(empty, 1)
+        note(win, tr(win, "No hay resultados. Prueba otra búsqueda.", "No results. Try a different search."), false)
+        return
+    }
+    G.put(win, c"images", G.cancellable())
+    for video in rows { G.list_add(list, result_row(win, video)) }
+    G.visible(empty, 0)
+    G.visible(scroll, 1)
+    G.scroll_to(G.adjustment(scroll), 0.0)
+    let count = if n == 1 { tr(win, "1 vídeo", "1 video") } else { tr(win, "$n vídeos", "$n videos") }
+    note(win, count, false)
+}

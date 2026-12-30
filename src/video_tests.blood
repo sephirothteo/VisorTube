@@ -1,0 +1,89 @@
+namespace visortube
+
+test "links resolve to the exact case-sensitive video ID" {
+    let id = "Ab12_CD-ef3"
+    for link in [
+        "https://www.youtube.com/watch?list=PLx&v=$id&t=90",
+        " https://youtu.be/$id?si=share ",
+        "https://m.youtube.com/shorts/$id#t=18s",
+        "youtube.com/live/$id",
+        "https://www.youtube-nocookie.com/embed/$id",
+        "https://music.youtube.com/watch?v=$id",
+    ] {
+        assert request(link) == Request.Watch(id.clone())
+    }
+}
+
+test "reject files, foreign URLs and bad IDs" {
+    for s in ["https://example.org/watch?v=Ab12_CD-ef3", "file:///tmp/test",
+        "https://www.youtube.com/", "youtu.be/not_valid", "https://youtu.be/Ab12_CD-ef3/more",
+        "https://youtube.com/watch?v=Ab12_CD-ef!", "https://youtube.com.evil/new",
+        "http://", "javascript:void(0)", "/home/path", "data:text/html,test"] {
+        assert request(s) == Request.Invalid
+    }
+    assert player_args("-vo=bad").is_empty()
+    assert request(" \t ") == Request.Empty
+}
+
+test "query is one argument even with punctuation" {
+    let text = "árbol & nieve; --exec='x' 🌍"
+    assert request("  $text ") == Request.Search(text.clone())
+    let argv = search_args(text)
+    assert argv[argv.len()-2] == "--"
+    assert argv[argv.len()-1] == "ytsearch20:$text"
+}
+
+test "metadata is filtered and deduplicated and never supplies a playback URL" {
+    let data = r#"{"id":"Ab12_CD-ef3","title":"A & B","channel":"Año","duration_string":"1:08","url":"file:///bad"}"#
+    let rows = results("not json\n$data\n$data\n{}\n")
+    assert rows.len() == 1
+    assert rows[0].channel == "Año"
+    assert rows[0].title == "A & B"
+    assert rows[0].duration == "1:08"
+    let argv = player_args(rows[0].id)
+    assert argv[argv.len()-1] == "https://www.youtube.com/watch?v=Ab12_CD-ef3"
+}
+
+test "plain live and malformed entries" {
+    let rows = results(r#"{"id":"Ab12_CD-ef3","title":"Hola\nmundo","uploader":"Prueba","live_status":"is_live","duration":null}"#)
+    assert rows.len() == 1
+    assert rows[0].title == "Hola mundo"
+    assert rows[0].live
+    assert rows[0].channel == "Prueba"
+    assert rows[0].duration == ""
+    assert parse_line(r#"{"id":"0123456789x","title":"a","ie_key":"YoutubeTab"}"#).is_none()
+    assert parse_line(r#"{"id":"ab","title":"b"}"#).is_none()
+}
+
+test "discard malformed JSON, controls, blacklisted links and oversized inputs" {
+    assert parse_line(r#"{"id":"0123456789x","title":"bad"} trailing"#).is_none()
+    assert parse_line(r#"{"id":"0123456789x","title":"bad\u0000text"}"#).is_none()
+    assert parse_line(r#"{"id":"0123456789x","title":"bad\u202etext"}"#).is_none()
+    assert parse_line("[]").is_none()
+    assert request("foo\nbar") == Request.Invalid
+    assert request("https://") == Request.Invalid
+    assert request("#") == Request.Search("#")
+    assert request("https://youtu.be/") == Request.Invalid
+    let big = "é"
+    for _i in 0..10 { big.push(big.clone()) }
+    assert request(big) == Request.Invalid
+}
+
+test "limit unique results and retain their order" {
+    let output = ""
+    for i in 10..42 {
+        output.push("{\"id\":\"testVideo$i\",\"title\":\"Public video $i\"}\n")
+    }
+    let rows = results(output)
+    assert rows.len() == LIMIT
+    assert rows[0].id == "testVideo10"
+    assert rows[LIMIT - 1].id == "testVideo29"
+}
+
+test "URLs with query parameters do not escape the validated ID" {
+    assert request("https://www.youtube.com/watch?v=Ab12_CD-ef3&feature=share") == Request.Watch("Ab12_CD-ef3")
+    assert request("https://youtu.be/Ab12_CD-ef3?t=21&v=elsewhere") == Request.Watch("Ab12_CD-ef3")
+    assert request("https://www.youtube.com/playlist?list=PL0") == Request.Invalid
+    assert request("https://www.youtube.com/watch?v=Ab12_CD-ef3%20extra") == Request.Invalid
+    assert request("https://youtube.com@wrong.example/watch?v=Ab12_CD-ef3") == Request.Invalid
+}

@@ -1,0 +1,40 @@
+name: Linux
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Blood 0.0.28 · GTK 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build and desktop test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libgtk-4-dev libsoup-3.0-dev desktop-file-utils xvfb xauth xdotool dbus-daemon fonts-dejavu-core
+      - name: Verify the Blood compiler
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fL --retry 3 -o blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz
+          echo '6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood.tar.gz' | sha256sum --check
+          mkdir compiler
+          tar -xzf blood.tar.gz -C compiler
+          echo "$RUNNER_TEMP/compiler" >> "$GITHUB_PATH"
+      - name: Build and test without contacting YouTube
+        run: |
+          blood --version
+          make check test all test-ui
+      - name: Verify a staged install and removal
+        run: |
+          export DESTDIR="$RUNNER_TEMP/package" PREFIX=/usr
+          make install
+          "$DESTDIR/usr/bin/visortube" --version
+          test -f "$DESTDIR/usr/share/applications/visortube.desktop"
+          test -f "$DESTDIR/usr/share/icons/hicolor/scalable/apps/visortube.svg"
+          make uninstall
+          test -z "$(find "$DESTDIR" -type f -print -quit)"

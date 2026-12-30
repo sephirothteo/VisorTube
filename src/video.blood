@@ -1,0 +1,145 @@
+namespace visortube
+
+const LIMIT: u64 = 20
+
+struct Video {
+    id: str
+    title: str
+    channel: str
+    duration: str
+    live: bool
+}
+
+@derive(Eq, Show)
+enum Request {
+    Empty
+    Invalid
+    Search(str)
+    Watch(str)
+}
+
+fn valid_id(id: str) -> bool {
+    if id.len() != 11 { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != 45 && c != 95 { return false }
+    }
+    true
+}
+
+fn watch(id: str) -> Request {
+    if valid_id(id) { .Watch(id.clone()) } else { .Invalid }
+}
+
+// Accept explicit video links only. Query parameters never reach the player.
+fn request(raw: str) -> Request {
+    let s = raw.trim()
+    if s.is_empty() { return .Empty }
+    if s.len() > 1024 { return .Invalid }
+    for c in s.chars() {
+        if c < 32 || c == 127 { return .Invalid }
+    }
+    let lower = std.text.ascii_lower_str(s)
+    let cut = if lower.starts_with("https://") { 8u64 }
+        else if lower.starts_with("http://") { 7u64 }
+        else { 0u64 }
+    let base = s[cut..s.len()].clone().split("#")[0].clone()
+    let parts = base.split("?")
+    let path = parts[0].split("/")
+    let host = std.text.ascii_lower_str(path[0])
+    if host == "youtu.be" || host == "www.youtu.be" {
+        if path.len() == 2 { return watch(path[1]) }
+        return .Invalid
+    }
+    if host == "youtube.com" || host == "www.youtube.com" ||
+       host == "m.youtube.com" || host == "music.youtube.com" ||
+       host == "www.youtube-nocookie.com" {
+        if path.len() == 3 && (path[1] == "shorts" || path[1] == "live" || path[1] == "embed") {
+            return watch(path[2])
+        }
+        if path.len() == 2 && path[1] == "watch" && parts.len() == 2 {
+            for field in parts[1].split("&") {
+                if field.starts_with("v=") { return watch(field[2..field.len()].clone()) }
+            }
+        }
+        return .Invalid
+    }
+    if cut != 0 || lower.contains("://") || lower.starts_with("file:") ||
+       lower.starts_with("javascript:") || lower.starts_with("data:") ||
+       s.starts_with("/") { return .Invalid }
+    .Search(move s)
+}
+
+fn watch_url(id: str) -> str {
+    "https://www.youtube.com/watch?v=$id"
+}
+
+fn search_args(query: str) -> Vec<str> {
+    [
+        "yt-dlp", "--ignore-config", "--flat-playlist", "--no-cache-dir",
+        "--no-progress", "--no-warnings", "--socket-timeout", "10",
+        "--retries", "1", "--extractor-retries", "1", "--playlist-end",
+        "$LIMIT", "--dump-json", "--", "ytsearch$LIMIT:$query",
+    ]
+}
+
+fn player_args(id: str) -> Vec<str> {
+    if !valid_id(id) { return [] }
+    [
+        "mpv", "--no-config", "--no-terminal", "--force-window=immediate",
+        "--ytdl=yes", "--ytdl-raw-options=ignore-config=,no-cache-dir=",
+        "--", watch_url(id),
+    ]
+}
+
+fn field_text(obj: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
+    obj.field(key)?.as_str()?
+}
+
+fn label_value(obj: std.json.Cursor, key: str) -> str {
+    let s = field_text(obj, key) ?? ""
+    let end = if s.len() > 512 { s.floor_char_boundary(512) } else { s.len() }
+    let text = s[0..end].clone().replace("\n", " ").replace("\r", " ").replace("\t", " ").trim()
+    for c in text.chars() {
+        if c < 32 || (c >= 8234 && c <= 8238) { return "" }
+    }
+    text
+}
+
+fn complete_object(line: str) -> bool fails { std.json.Bad } {
+    let cursor = std.json.Cursor.new(line)
+    if !(cursor.kind()? is .Object) { return false }
+    cursor.skip_value()?
+    cursor.at_end()
+}
+
+fn parse_line(line: str) -> Option<Video> {
+    if line.is_empty() || line.len() > 262144 { return .None }
+    if !(complete_object(line) ?? false) { return .None }
+    let obj = std.json.Cursor.new(line)
+    let id = label_value(obj, "id")
+    let title = label_value(obj, "title")
+    let key = label_value(obj, "ie_key")
+    if !valid_id(id) || title.is_empty() || (!key.is_empty() && key != "Youtube") { return .None }
+    let channel = label_value(obj, "channel")
+    let by = if channel.is_empty() { label_value(obj, "uploader") } else { move channel }
+    .Some(Video {
+        id, title, channel: by,
+        duration: label_value(obj, "duration_string"),
+        live: label_value(obj, "live_status") == "is_live",
+    })
+}
+
+fn results(output: str) -> Vec<Video> {
+    let rows = Vec.new<Video>()
+    let seen = Set.new<str>()
+    for line in output.lines() {
+        if parse_line(line) is .Some(row) {
+            if seen.contains(row.id) { continue }
+            let _fresh = seen.insert(row.id.clone())
+            rows.push(move row)
+            if rows.len() == LIMIT { break }
+        }
+    }
+    rows
+}

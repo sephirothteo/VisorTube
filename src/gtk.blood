@@ -1,0 +1,136 @@
+namespace visortube
+
+// On 64-bit Linux these opaque handles use the platform's pointer-sized
+// integer ABI. Blood never reads the storage of a GTK object directly.
+extern service G {
+    fn init() -> i32 = "gtk_init_check"
+    fn name(name: std.ffi.CStr) = "g_set_prgname"
+    fn app_name(name: std.ffi.CStr) = "g_set_application_name"
+    fn window() -> u64 = "gtk_window_new"
+    fn title(w: u64, text: std.ffi.CStr) = "gtk_window_set_title"
+    fn icon(w: u64, icon: std.ffi.CStr) = "gtk_window_set_icon_name"
+    fn size(w: u64, width: i32, height: i32) = "gtk_window_set_default_size"
+    fn present(win: u64) = "gtk_window_present"
+    fn destroy(win: u64) = "gtk_window_destroy"
+    fn child(win: u64, child: u64) = "gtk_window_set_child"
+    fn loop_new(ctx: u64, active: i32) -> u64 = "g_main_loop_new"
+    fn run(handle: u64) = "g_main_loop_run"
+    fn quit(handle: u64) = "g_main_loop_quit"
+    fn loop_unref(handle: u64) = "g_main_loop_unref"
+    fn connect(obj: u64, signal: std.ffi.CStr, callback: u64, data: u64, drop: u64, flags: i32) -> u64 = "g_signal_connect_data"
+    fn get(obj: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data"
+    fn put(obj: u64, key: std.ffi.CStr, value: u64) = "g_object_set_data"
+    fn retain(obj: u64) -> u64 = "g_object_ref"
+    fn unref(obj: u64) = "g_object_unref"
+
+    fn box_new(orientation: i32, spacing: i32) -> u64 = "gtk_box_new"
+    fn append(box: u64, widget: u64) = "gtk_box_append"
+    fn visible(w: u64, value: i32) = "gtk_widget_set_visible"
+    fn width(w: u64, value: i32) = "gtk_widget_set_hexpand"
+    fn height(w: u64, value: i32) = "gtk_widget_set_vexpand"
+    fn min_size(w: u64, width: i32, height: i32) = "gtk_widget_set_size_request"
+    fn valign(w: u64, align: i32) = "gtk_widget_set_valign"
+    fn halign(w: u64, align: i32) = "gtk_widget_set_halign"
+    fn style(w: u64, name: std.ffi.CStr) = "gtk_widget_add_css_class"
+    fn unstyle(w: u64, name: std.ffi.CStr) = "gtk_widget_remove_css_class"
+    fn tooltip(w: u64, text: std.ffi.CStr) = "gtk_widget_set_tooltip_text"
+    fn set_name(w: u64, text: std.ffi.CStr) = "gtk_widget_set_name"
+    fn get_name(w: u64) -> std.ffi.CStr = "gtk_widget_get_name"
+    fn first(w: u64) -> u64 = "gtk_widget_get_first_child"
+    fn clipboard(w: u64) -> u64 = "gtk_widget_get_clipboard"
+    fn copy(clipboard: u64, text: std.ffi.CStr) = "gdk_clipboard_set_text"
+    fn icon_button(name: std.ffi.CStr) -> u64 = "gtk_button_new_from_icon_name"
+    fn focused(win: u64) -> u64 = "gtk_root_get_focus"
+    fn descendant(w: u64, ancestor: u64) -> i32 = "gtk_widget_is_ancestor"
+    fn focus(w: u64) -> i32 = "gtk_widget_grab_focus"
+    fn key_controller() -> u64 = "gtk_event_controller_key_new"
+    fn controller(w: u64, ctl: u64) = "gtk_widget_add_controller"
+    fn phase(ctl: u64, phase: i32) = "gtk_event_controller_set_propagation_phase"
+
+    fn label(s: std.ffi.CStr) -> u64 = "gtk_label_new"
+    fn label_text(label: u64, s: std.ffi.CStr) = "gtk_label_set_text"
+    fn align(label: u64, pos: f32) = "gtk_label_set_xalign"
+    fn ellipsize(label: u64, mode: i32) = "gtk_label_set_ellipsize"
+    fn wrap(label: u64, value: i32) = "gtk_label_set_wrap"
+    fn wrap_mode(label: u64, mode: i32) = "gtk_label_set_wrap_mode"
+    fn lines(label: u64, count: i32) = "gtk_label_set_lines"
+    fn entry() -> u64 = "gtk_entry_new"
+    fn placeholder(w: u64, s: std.ffi.CStr) = "gtk_entry_set_placeholder_text"
+    fn max_length(w: u64, n: i32) = "gtk_entry_set_max_length"
+    fn entry_icon(w: u64, side: i32, name: std.ffi.CStr) = "gtk_entry_set_icon_from_icon_name"
+    fn text(w: u64) -> std.ffi.CStr = "gtk_editable_get_text"
+    fn value(w: u64, s: std.ffi.CStr) = "gtk_editable_set_text"
+    fn select_range(w: u64, start: i32, end: i32) = "gtk_editable_select_region"
+    fn button(s: std.ffi.CStr) -> u64 = "gtk_button_new_with_label"
+    fn button_label(w: u64, s: std.ffi.CStr) = "gtk_button_set_label"
+    fn spinner() -> u64 = "gtk_spinner_new"
+    fn spinning(w: u64, state: i32) = "gtk_spinner_set_spinning"
+    fn image(name: std.ffi.CStr) -> u64 = "gtk_image_new_from_icon_name"
+    fn pixels(image: u64, size: i32) = "gtk_image_set_pixel_size"
+    fn scroll() -> u64 = "gtk_scrolled_window_new"
+    fn scroll_child(w: u64, child: u64) = "gtk_scrolled_window_set_child"
+    fn scroll_policy(w: u64, x: i32, y: i32) = "gtk_scrolled_window_set_policy"
+    fn adjustment(w: u64) -> u64 = "gtk_scrolled_window_get_vadjustment"
+    fn scroll_to(a: u64, value: f64) = "gtk_adjustment_set_value"
+    fn list_new() -> u64 = "gtk_list_box_new"
+    fn list_mode(w: u64, mode: i32) = "gtk_list_box_set_selection_mode"
+    fn list_add(w: u64, child: u64) = "gtk_list_box_append"
+    fn list_remove(w: u64, child: u64) = "gtk_list_box_remove"
+    fn row() -> u64 = "gtk_list_box_row_new"
+    fn row_child(w: u64, child: u64) = "gtk_list_box_row_set_child"
+    fn overlay() -> u64 = "gtk_overlay_new"
+    fn base(w: u64, child: u64) = "gtk_overlay_set_child"
+    fn layer(w: u64, child: u64) = "gtk_overlay_add_overlay"
+    fn picture() -> u64 = "gtk_picture_new"
+    fn fit(w: u64, fit: i32) = "gtk_picture_set_content_fit"
+    fn paint(w: u64, paintable: u64) = "gtk_picture_set_paintable"
+    fn clip(w: u64, overflow: i32) = "gtk_widget_set_overflow"
+    fn style_new() -> u64 = "gtk_css_provider_new"
+    fn css(provider: u64, data: std.ffi.CStr, length: i64) = "gtk_css_provider_load_from_data"
+    fn display() -> u64 = "gdk_display_get_default"
+    fn apply(display: u64, provider: u64, priority: u32) = "gtk_style_context_add_provider_for_display"
+
+    fn spawn(@ptr args: [u64], flags: i32, err: u64) -> u64 = "g_subprocess_newv"
+    fn capture(p: u64, input: u64, cancel: u64, callback: u64, data: u64) = "g_subprocess_communicate_async"
+    fn collected(p: u64, result: u64, @ptr mut out: [u64], err_out: u64, err: u64) -> i32 = "g_subprocess_communicate_finish"
+    fn success(p: u64) -> i32 = "g_subprocess_get_successful"
+    fn stop(p: u64) = "g_subprocess_force_exit"
+    fn wait_async(p: u64, cancel: u64, callback: u64, data: u64) = "g_subprocess_wait_async"
+    fn waited(p: u64, result: u64, err: u64) -> i32 = "g_subprocess_wait_finish"
+    fn bytes_size(b: u64) -> u64 = "g_bytes_get_size"
+    fn bytes_data(b: u64, size: u64) -> u64 = "g_bytes_get_data"
+    fn bytes_drop(b: u64) = "g_bytes_unref"
+    fn duplicate(data: u64, size: u64) -> std.ffi.CStr = "g_strndup"
+    fn free(data: u64) = "g_free"
+    fn timer(seconds: u32, callback: u64, data: u64) -> u32 = "g_timeout_add_seconds"
+    fn stop_timer(id: u32) -> i32 = "g_source_remove"
+    fn cancellable() -> u64 = "g_cancellable_new"
+    fn cancel(obj: u64) = "g_cancellable_cancel"
+
+    fn session() -> u64 = "soup_session_new"
+    fn timeout(session: u64, seconds: u32) = "soup_session_set_timeout"
+    fn message(method: std.ffi.CStr, uri: std.ffi.CStr) -> u64 = "soup_message_new"
+    fn flags(msg: u64, flags: u32) = "soup_message_set_flags"
+    fn send(session: u64, msg: u64, priority: i32, cancel: u64, callback: u64, data: u64) = "soup_session_send_and_read_async"
+    fn receive(session: u64, result: u64, err: u64) -> u64 = "soup_session_send_and_read_finish"
+    fn texture(data: u64, err: u64) -> u64 = "gdk_texture_new_from_bytes"
+
+    @c_symbol("vt_copy")
+    fn copy_fn() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("vt_close")
+    fn close_fn() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    @c_symbol("vt_submit")
+    fn submit_fn() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("vt_activate")
+    fn activate_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("vt_results")
+    fn results_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("vt_finish")
+    fn finish_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("vt_timeout")
+    fn timeout_fn() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("vt_image")
+    fn image_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("vt_key")
+    fn key_fn() -> std.ffi.CFn<fn(u64, u32, u32, u32, u64) -> i32>
+}

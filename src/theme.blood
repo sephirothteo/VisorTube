@@ -1,0 +1,49 @@
+namespace visortube
+
+fn apply_theme() needs { G } {
+    let provider = G.style_new()
+    defer G.unref(provider)
+    let css = r#"
+        .body { background: #10151c; color: #f0f3f7; font-size: 15px; }
+        .body .top { margin: 22px 26px 18px; }
+        .body .brand { font-size: 22px; font-weight: 800; letter-spacing: -0.6px; }
+        .body .mark { color: #10151c; background: #55e0ba; padding: 6px 9px; border-radius: 11px; }
+        .body .tag { color: #a4b4c7; font-size: 13px; font-weight: 500; }
+        .body .bar { margin: 0 26px; }
+        .body .bar entry { padding: 8px 14px; min-height: 28px; color: #f2f6fb;
+            background: #1c2531; border-radius: 11px; border: 1px solid #354354; box-shadow: none; }
+        .body .bar entry:focus-within { border-color: #55e0ba; outline: none; }
+        .body .bar entry image { margin-right: 9px; color: #a4b4c7; }
+        .body .bar entry placeholder { color: #a4b4c7; }
+        .body .bar button.search { background: #55e0ba; min-width: 76px; color: #08251d;
+            border: none; padding: 8px 18px; border-radius: 11px; font-weight: 700;
+            box-shadow: none; text-shadow: none; }
+        .body .bar button.search:hover { background: #8cebcf; }
+        .body .bar button.search:active { background: #37c7a2; }
+        .body .activity { margin: 14px 26px 12px; color: #55e0ba; }
+        .body .status { font-size: 13px; font-weight: 600; color: #acbbcd; }
+        .body .problem { color: #ffb595; }
+        .body .lead { font-size: 22px; font-weight: 700; }
+        .body .hero { color: #55e0ba; margin: 0 0 9px; }
+        .body .subtle { color: #a4b4c7; font-size: 14px; }
+        .body .results { background: transparent; padding: 0 18px 4px; }
+        .body .results row { background: #19212c; border-radius: 13px; margin-bottom: 8px;
+            padding: 10px 16px 10px 10px; }
+        .body .results row:hover, .body .results row:focus { background: #232f3b; }
+        .body .results row:focus-visible { outline: 2px solid #55e0ba; outline-offset: -2px; }
+        .body .cover { border-radius: 8px; background: #0e141b; color: #708698; }
+        .body .title { color: #f2f6fb; font-weight: 650; font-size: 15px; }
+        .body .channel { color: #a4b4c7; font-size: 13px; }
+        .body .duration { font-size: 11px; font-weight: 700; color: white; margin: 5px;
+            padding: 2px 5px; background: rgba(0,0,0,0.84); border-radius: 4px; }
+        .body .live { background: #ba394d; }
+        .body button.copy { color: #a4b4c7; background: transparent; padding: 5px;
+            box-shadow: none; border: 0; border-radius: 6px; }
+        .body button.copy:hover, .body button.copy:focus-visible { background: #354354; color: white; }
+        .body .play { color: #55e0ba; margin-left: 4px; }
+        .body .footer { padding: 13px 26px; border-top: 1px solid #263341; }
+        .body .footer label { font-size: 12px; }
+    "#
+    provide { std.mem.Arena } { G.css(provider, z(css), -1) }
+    G.apply(G.display(), provider, 600)
+}

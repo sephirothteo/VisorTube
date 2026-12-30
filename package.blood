@@ -1,0 +1,10 @@
+Package {
+    name: "visortube"
+    entry: "visortube.main"
+    version: "0.1.0"
+    caps: [.Env, .Stdio, .Process]
+    ffi: Ffi {
+        symbols: ["gtk_*", "g_*", "gdk_*", "soup_*", "vt_*"]
+        linux: Link { libs: ["gtk-4", "gio-2.0", "glib-2.0", "gobject-2.0", "soup-3.0"] }
+    }
+}
