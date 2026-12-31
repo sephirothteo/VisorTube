@@ -14,6 +14,9 @@ printf '%s\n' "$@" > "$VT_TMP/search"
 case "${!#}" in
   *slow) echo $$ > "$VT_TMP/slow"; exec sleep 20 ;;
   *error) exit 1 ;;
+  *partial)
+    printf '%s\n' '{"id":"xYz_2345678","title":"Available video"}' '{"id":"incomplete"'
+    exit 1 ;;
 esac
 printf '%s\n' '{"id":"Ab12_CD-ef3","title":"A & B","channel":"Año","duration_string":"1:05"}'
 printf '%s\n' '{"id":"0123456789x","title":"Second row","live_status":"is_live"}'
@@ -69,9 +72,14 @@ sleep 0.4
 xdotool key Down Return
 wait_for grep -qFx 'https://www.youtube.com/watch?v=Ab12_CD-ef3' "$VT_TMP/played"
 grep -qFx -- '--' "$VT_TMP/args"
+enter 'partial'
+wait_for grep -q '^ytsearch20:partial$' "$VT_TMP/search"
+sleep 0.4
+xdotool key Down Return
+wait_for grep -qFx 'https://www.youtube.com/watch?v=xYz_2345678' "$VT_TMP/played"
 enter 'https://youtu.be/0123456789x?t=20'
 wait_for grep -qFx 'https://www.youtube.com/watch?v=0123456789x' "$VT_TMP/played"
-test "$(wc -l < "$VT_TMP/played")" -eq 2
+test "$(wc -l < "$VT_TMP/played")" -eq 3
 xdotool key ctrl+q
 wait "$app"
 if grep -E 'CRITICAL|assertion .+ failed|panic|segmentation fault' "$VT_TMP/log"; then exit 1; fi

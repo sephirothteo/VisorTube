@@ -80,12 +80,16 @@ pub fn found(p: u64, result: u64, win: u64) needs { G } {
     clear_timer(win)
     G.put(win, c"search", 0)
     busy(win, false)
-    if ok == 0 || G.success(p) == 0 || bytes == 0 {
+    let rows = if ok != 0 && bytes != 0 { results(read_output(bytes)) } else { Vec.new<Video>() }
+    let failed = ok == 0 || bytes == 0 || G.success(p) == 0
+    if failed && rows.is_empty() {
         note(win, tr(win, "No se pudo buscar. Revisa la conexión y la versión de yt-dlp.", "Search failed. Check your connection and yt-dlp version."), true)
         return
     }
-    let rows = results(read_output(bytes))
     show_results(win, rows)
+    if failed {
+        note(win, tr(win, "Resultados parciales. La búsqueda se interrumpió.", "Partial results. The search was interrupted."), false)
+    }
 }
 
 @c_fn("vt_finish")
