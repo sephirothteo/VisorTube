@@ -1,0 +1,80 @@
+namespace visortube
+
+// Keep the entry alive when the poster folds away for search results.
+fn poster(win: u64, parent: u64) -> u64 needs { G } {
+    let banner = G.overlay()
+    G.style(banner, c"banner")
+    G.clip(banner, 1)
+    G.put(win, c"banner", banner)
+    G.append(parent, banner)
+    let view = G.viewport()
+    G.base(banner, view)
+    action(view, c"resize", G.resize_fn().raw(), win)
+    let art = G.picture()
+    G.fit(art, 2)
+    let data = G.static_bytes(G.poster(), G.poster_size())
+    defer G.bytes_drop(data)
+    let texture = G.texture(data, 0)
+    if texture != 0 {
+        G.paint(art, texture)
+        G.unref(texture)
+    }
+    G.put(win, c"art", art)
+    G.layer(banner, art)
+    let shade = column(0)
+    G.style(shade, c"shade")
+    G.put(win, c"shade", shade)
+    G.layer(banner, shade)
+    let content = column(21)
+    G.style(content, c"intro")
+    G.layer(banner, content)
+    G.measure(banner, content, 1)
+    let title = label("", c"headline")
+    let phrase = tr(win, "¿Qué vemos <span foreground='#ff7942'>hoy?</span>", "What’s <span foreground='#ff7942'>on?</span>")
+    provide { std.mem.Arena } { G.markup(title, z(phrase)) }
+    G.put(win, c"headline", title)
+    G.append(content, title)
+    let bar = G.box_new(0, 8)
+    G.style(bar, c"bar")
+    G.halign(bar, 1)
+    G.put(win, c"bar", bar)
+    G.append(content, bar)
+    bar
+}
+
+fn set_compact(win: u64, compact: bool) needs { G } {
+    let banner = G.get(win, c"banner")
+    let bar = G.get(win, c"bar")
+    let show = if compact { 0i32 } else { 1i32 }
+    G.visible(G.get(win, c"art"), show)
+    G.visible(G.get(win, c"shade"), show)
+    G.visible(G.get(win, c"headline"), show)
+    G.visible(G.get(win, c"start"), 1 - show)
+    if compact {
+        G.style(banner, c"compact")
+        G.halign(bar, 0)
+    } else {
+        G.unstyle(banner, c"compact")
+        G.halign(bar, 1)
+    }
+    G.scroll_to(G.adjustment(G.get(win, c"scroll")), 0.0)
+}
+
+@c_fn("vt_resize")
+pub fn resize(_view: u64, width: i32, _height: i32, win: u64) needs { G } {
+    if width <= 0 || G.get(win, c"closed") != 0 { return }
+    let narrow = width < 710
+    if narrow == (G.get(win, c"narrow") == 1) { return }
+    let body = G.get(win, c"body")
+    if narrow {
+        G.put(win, c"narrow", 1)
+        G.style(body, c"narrow")
+        G.visible(G.get(win, c"youtube"), 0)
+        G.entry_max_width(G.get(win, c"entry"), 20)
+    } else {
+        G.put(win, c"narrow", 0)
+        G.unstyle(body, c"narrow")
+        G.visible(G.get(win, c"youtube"), 1)
+        G.entry_max_width(G.get(win, c"entry"), 32)
+    }
+}

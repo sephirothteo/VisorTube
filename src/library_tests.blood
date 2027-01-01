@@ -1,0 +1,105 @@
+namespace visortube
+
+test "destinations include account views, not arbitrary URLs" {
+    assert youtube_page("subscriptions") == "https://www.youtube.com/feed/subscriptions"
+    assert youtube_page("channel") == "https://www.youtube.com/feed/you"
+    assert youtube_page("switch") == "https://www.youtube.com/channel_switcher"
+    assert youtube_page("later") == "https://www.youtube.com/playlist?list=WL"
+    assert youtube_page("liked") == "https://www.youtube.com/playlist?list=LL"
+    assert youtube_page("studio") == "https://studio.youtube.com/"
+    assert youtube_page("https://example.org/").is_empty()
+    assert youtube_page("../home").is_empty()
+    assert youtube_page("").is_empty()
+}
+
+test "account pages stay in the selected browser" {
+    for name in ["login", "switch", "account", "channel", "subscriptions", "channels",
+        "videos", "history", "playlists", "later", "liked", "home", "shorts",
+        "live", "studio", "upload", "music", "notifications", "privacy"] {
+        let url = youtube_page(name)
+        let args = browser_args("brave", url)
+        assert args.len() == 2
+        assert args[0] == "brave"
+        if name == "login" || name == "switch" {
+            assert args[1] == url
+        } else {
+            assert args[1] == "--app=$url"
+        }
+        let other = browser_args("firefox", url)
+        assert other.len() == 2 && other[1] == url
+        assert batch_args(.Page(name.clone()), 0).is_empty()
+    }
+}
+
+test "browser selection takes a known program and fixed YouTube origins" {
+    for name in ["", "sh", "brave --incognito", "/tmp/script", "bash -c"] {
+        assert browser_args(name, youtube_page("home")).is_empty()
+    }
+    for url in ["", "file:///tmp/test", "https://www.youtube.com.example.org/",
+        "https://www.youtube.com@wrong.example/", "javascript:void(0)", "--args"] {
+        assert browser_args("chromium", url).is_empty()
+    }
+}
+
+test "account URLs never become anonymous searches or personal playlists" {
+    for name in ["subscriptions", "history", "playlists", "channel", "later", "liked", "channels"] {
+        let input = request(youtube_page(name))
+        assert input == Request.Page(name.clone())
+        assert batch_args(input, 0).is_empty()
+    }
+    assert request("https://youtube.com/playlist?feature=share&list=WL") == Request.Page("later")
+    assert request("https://youtube.com/feed/subscriptions?app=desktop") == Request.Page("subscriptions")
+}
+
+test "public playlists use only the validated ID" {
+    let source = "https://www.youtube.com/playlist?list=PL0x_s9-abcA01234"
+    let input = request("https://m.youtube.com/playlist?si=share&list=PL0x_s9-abcA01234&index=10#more")
+    assert input == Request.Browse(source.clone())
+    let argv = batch_args(input, 1)
+    assert argv[argv.len()-2] == "--"
+    assert argv[argv.len()-1] == source
+    assert argv.contains("--ignore-config")
+    assert argv.contains("21") && argv.contains("40")
+    assert !argv.contains("--cookies-from-browser")
+    assert batch_args(input, 50).is_empty()
+}
+
+test "channel identifiers and handles preserve case, punctuation and Unicode" {
+    let id = "UC1234567890123456789012"
+    assert request("youtube.com/channel/$id") == Request.Browse("https://www.youtube.com/channel/$id/videos")
+    assert request("https://www.youtube.com/channel/$id/videos?si=share") == Request.Browse(channel_feed(id))
+    assert request("https://youtube.com/@Example_2.1-es/") == Request.Browse("https://www.youtube.com/@Example_2.1-es/videos")
+    assert request("https://www.youtube.com/@A%C3%B1o/videos") == Request.Browse("https://www.youtube.com/@Año/videos")
+    assert request("https://youtube.com/@Año") == Request.Browse("https://www.youtube.com/@Año/videos")
+}
+
+test "reject unexpected paths and delimiters in collections" {
+    for suffix in ["@foo%2Fetc", "@a%3Fb", "@name%00", "@%FF", "@%", "@", "@..", "@foo%20bar",
+        "@hello/games", "channel/UC1234", "channel/UC1234567890123456789012/other",
+        "playlist?list=PL1234567890%0A", "playlist?list=PL1234567890/extra", "playlist?list=",
+        "playlist?list=PL1234567890,other", "playlist?list=PL1234567890;other"] {
+        assert request("https://www.youtube.com/$suffix") == Request.Invalid
+    }
+    assert request("https://youtube.com.example.org/@foo") == Request.Invalid
+}
+
+test "video metadata cannot choose a channel URL" {
+    let output = r#"{"id":"Ab12_CD-ef3","title":"One","channel_id":"UC1234567890123456789012"}"#
+    let valid = results(output)
+    assert valid.len() == 1
+    assert valid[0].channel_id == "UC1234567890123456789012"
+    let other = results(r#"{"id":"Ab12_CD-ef3","title":"One","channel_id":"https://example.org/"}"#)
+    assert other.len() == 1 && other[0].channel_id.is_empty()
+}
+
+test "search pages include only their requested batch and preserve one query argument" {
+    let input = request("a & b")
+    let next = batch_args(input, 1)
+    assert next[next.len()-1] == "ytsearch40:a & b"
+    assert next.contains("21") && next.contains("40")
+    let last = batch_args(input, 49)
+    assert last[last.len()-1] == "ytsearch1000:a & b"
+    assert batch_args(input, 50).is_empty()
+    assert batch_args(.Watch("0123456789x"), 0).is_empty()
+    assert batch_args(.Invalid, 1).is_empty()
+}

@@ -1,20 +1,24 @@
 BLOOD ?= blood
+PYTHON ?= python3
 PREFIX ?= $(HOME)/.local
 TARGET := build/visortube
 
 .PHONY: all check test test-ui install uninstall clean
 all: $(TARGET)
 
-$(TARGET): package.blood package.lock $(wildcard src/*.blood)
+build/cover.c: data/cover.jpg tools/cover.py
+	"$(PYTHON)" tools/cover.py
+
+$(TARGET): build/cover.c package.blood package.lock $(wildcard src/*.blood)
 	mkdir -p build
 	BLOOD_CPU=generic "$(BLOOD)" build --release --frozen -o "$@"
 
-check:
+check: build/cover.c
 	"$(BLOOD)" check --frozen
 	"$(BLOOD)" lint
 	desktop-file-validate data/visortube.desktop
 
-test:
+test: build/cover.c
 	"$(BLOOD)" test --engine vm
 	"$(BLOOD)" test --engine native
 
@@ -32,4 +36,4 @@ uninstall:
 		"$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/visortube.svg"
 
 clean:
-	rm -f "$(TARGET)"
+	rm -f "$(TARGET)" build/cover.c

@@ -1,0 +1,156 @@
+namespace visortube
+
+// A destination is a built-in page, a validated public ID or an encoded
+// query. Never pass pasted URLs, cookie files or account data to a browser.
+fn youtube_page(page: str) -> str {
+    let path = match page {
+        "home" => "/",
+        "login" => "/signin?next=%2Ffeed%2Fyou",
+        "switch" => "/channel_switcher",
+        "account" => "/account",
+        // This is the signed-in You tab with the "View channel" control.
+        // /my_channel is a public vanity URL belonging to somebody else.
+        "channel" => "/feed/you",
+        "subscriptions" => "/feed/subscriptions",
+        "channels" => "/feed/channels",
+        "history" => "/feed/history",
+        "playlists" => "/feed/playlists",
+        "later" => "/playlist?list=WL",
+        "liked" => "/playlist?list=LL",
+        "shorts" => "/shorts/",
+        "live" => "/live",
+        "notifications" => "/account_notifications",
+        "privacy" => "/account_privacy",
+        "upload" => "/upload",
+        "studio" => return "https://studio.youtube.com/",
+        "videos" => "/my_videos",
+        "music" => return "https://music.youtube.com/",
+        _ => return "",
+    }
+    "https://www.youtube.com$path"
+}
+
+fn youtube_search(query: str) -> str {
+    let url = "https://www.youtube.com/results?search_query="
+    std.url.encode_component(mut url, query)
+    url
+}
+
+fn supports_app(name: str) -> bool {
+    let names: Vec<str> = ["brave", "brave-browser", "google-chrome-stable", "google-chrome",
+        "chromium", "chromium-browser", "microsoft-edge", "vivaldi"]
+    names.contains(name)
+}
+
+fn youtube_origin(url: str) -> bool {
+    url.starts_with("https://www.youtube.com/") ||
+        url == youtube_page("studio") || url == youtube_page("music")
+}
+
+fn browser_args(name: str, url: str) -> Vec<str> {
+    if !youtube_origin(url) { return [] }
+    // Sign in and switch accounts in a regular browser tab with the address
+    // bar visible. App windows share the selected browser's normal profile.
+    if supports_app(name) {
+        if url == youtube_page("login") || url == youtube_page("switch") {
+            return [name.clone(), url.clone()]
+        }
+        return [name.clone(), "--app=$url"]
+    }
+    if name == "firefox" || name == "firefox-esr" {
+        return [name.clone(), url.clone()]
+    }
+    []
+}
+
+fn installed(name: str) -> bool needs { G } {
+    let resolved = provide { std.mem.Arena } { G.find_program(z(name)) }
+    if resolved == 0 { return false }
+    G.free(resolved)
+    true
+}
+
+fn browser_name(preferred: str) -> str needs { G } {
+    if !preferred.is_empty() {
+        if browser_args(preferred, youtube_page("home")).is_empty() || !installed(preferred) { return "" }
+        return preferred.clone()
+    }
+    // Respect a known desktop preference, and bypass intermediate URL
+    // dispatchers which may send direct video links back to VisorTube.
+    let app = G.default_handler(c"https")
+    if app != 0 {
+        defer G.unref(app)
+        if G.executable(app) is .Some(executable) {
+            let path = executable.to_str() ?? ""
+            let parts = path.split("/")
+            let name = parts[parts.len() - 1].clone()
+            if !browser_args(name, youtube_page("home")).is_empty() && installed(name) { return name.clone() }
+        }
+    }
+    for name in ["brave", "brave-browser", "google-chrome-stable", "google-chrome",
+        "chromium", "chromium-browser", "firefox", "firefox-esr", "microsoft-edge", "vivaldi"] {
+        if installed(name) { return name.clone() }
+    }
+    "system"
+}
+
+fn launch_browser(browser: str, url: str) -> bool needs { G } {
+    if browser == "system" {
+        if !youtube_origin(url) { return false }
+        return provide { std.mem.Arena } { G.open_uri(z(url), 0, 0) != 0 }
+    }
+    let p = spawn(browser_args(browser, url), 40)
+    if p == 0 { return false }
+    // A standalone browser can outlive VisorTube.
+    G.unref(p)
+    true
+}
+
+fn open_web(win: u64, url: str) needs { G } {
+    let browser = stored(win, c"browser")
+    if launch_browser(browser, url) {
+        note(win, tr(win, "Abriendo YouTube en el navegador…", "Opening YouTube in your browser…"), false)
+    } else {
+        note(win, tr(win, "No se pudo abrir YouTube. Comprueba el navegador.", "Could not open YouTube. Check your browser."), true)
+    }
+}
+
+fn remember(obj: u64, key: std.ffi.CStr, value: str) needs { G } {
+    provide { std.mem.Arena } {
+        G.save_text(obj, key, G.dup_text(z(value)), G.free_fn().raw())
+    }
+}
+
+fn stored(obj: u64, key: std.ffi.CStr) -> str needs { G } {
+    if G.read_text(obj, key) is .Some(value) { return value.to_str() ?? "" }
+    ""
+}
+
+// The only persisted setting is a choice of player, never identity or history.
+fn player_dir() -> str needs { G } {
+    let dir = G.config_dir().to_str() ?? ""
+    if !dir.starts_with("/") { return "" }
+    "$dir/visortube"
+}
+
+fn web_preference() -> bool needs { G } {
+    let dir = player_dir()
+    if dir.is_empty() { return false }
+    let file = G.key_file()
+    defer G.key_free(file)
+    provide { std.mem.Arena } {
+        G.key_load(file, z("$dir/player.ini"), 0, 0) != 0 &&
+            G.key_get(file, c"Player", c"YouTube", 0) != 0
+    }
+}
+
+fn save_preference(web: i32) -> bool needs { G } {
+    let dir = player_dir()
+    if dir.is_empty() { return false }
+    let file = G.key_file()
+    defer G.key_free(file)
+    G.key_put(file, c"Player", c"YouTube", web)
+    provide { std.mem.Arena } {
+        G.make_dirs(z(dir), 448) == 0 && G.key_save(file, z("$dir/player.ini"), 0) != 0
+    }
+}

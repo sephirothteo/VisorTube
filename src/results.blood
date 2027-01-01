@@ -41,7 +41,7 @@ fn cover(win: u64, video: Video) -> u64 needs { G } {
     G.clip(layer, 1)
     G.style(layer, c"cover")
     let fallback = image(c"media-playback-start-symbolic", 24)
-    G.min_size(fallback, 144, 81)
+    G.min_size(fallback, 160, 90)
     G.base(layer, fallback)
     let picture = G.picture()
     G.fit(picture, 2)
@@ -68,7 +68,7 @@ pub fn copy_url(button: u64, win: u64) needs { G } {
 
 fn result_row(win: u64, video: Video) -> u64 needs { G } {
     let row = G.row()
-    let content = G.box_new(0, 16)
+    let content = G.box_new(0, 10)
     let lines = column(6)
     G.width(lines, 1)
     G.valign(lines, 3)
@@ -80,6 +80,12 @@ fn result_row(win: u64, video: Video) -> u64 needs { G } {
     if !video.channel.is_empty() { G.append(lines, label(video.channel, c"channel")) }
     G.append(content, cover(win, video))
     G.append(content, lines)
+    if !video.channel_id.is_empty() {
+        let channel = video.channel_id.clone()
+        G.append(content, tool(win, "channel-$channel", c"avatar-default-symbolic", tr(win, "Más vídeos del canal", "More from this channel")))
+    }
+    let id = video.id.clone()
+    G.append(content, tool(win, "video-$id", c"tab-new-symbolic", tr(win, "Ver en YouTube", "Watch on YouTube")))
     let copy = G.icon_button(c"edit-copy-symbolic")
     G.valign(copy, 3)
     G.style(copy, c"copy")
@@ -100,7 +106,7 @@ fn result_row(win: u64, video: Video) -> u64 needs { G } {
     row
 }
 
-fn show_results(win: u64, rows: Vec<Video>) needs { G } {
+fn clear_rows(win: u64) needs { G } {
     stop_images(win)
     let list = G.get(win, c"list")
     loop {
@@ -108,20 +114,46 @@ fn show_results(win: u64, rows: Vec<Video>) needs { G } {
         if child == 0 { break }
         G.list_remove(list, child)
     }
+    G.visible(G.get(win, c"pages"), 0)
+    G.visible(list, 0)
+    set_compact(win, false)
+    G.visible(G.get(win, c"empty"), 1)
+}
+
+fn home(win: u64) needs { G } {
+    stop_search(win)
+    G.put(win, c"player", 0)
+    busy(win, false)
+    clear_rows(win)
+    remember(win, c"source", "")
+    remember(win, c"last-video", "")
+    let entry = G.get(win, c"entry")
+    G.value(entry, c"")
+    let _focused = G.focus(entry)
+    note(win, "", false)
+}
+
+fn show_results(win: u64, rows: Vec<Video>) needs { G } {
+    clear_rows(win)
+    let list = G.get(win, c"list")
     let empty = G.get(win, c"empty")
-    let scroll = G.get(win, c"scroll")
     let n = rows.len()
     if n == 0 {
-        G.visible(scroll, 0)
-        G.visible(empty, 1)
         note(win, tr(win, "No hay resultados. Prueba otra búsqueda.", "No results. Try a different search."), false)
         return
     }
     G.put(win, c"images", G.cancellable())
     for video in rows { G.list_add(list, result_row(win, video)) }
+    set_compact(win, true)
+    let page = G.get(win, c"page")
+    G.visible(G.get(win, c"pages"), if page > 0 || n == LIMIT { 1 } else { 0 })
+    G.visible(G.get(win, c"previous"), if page > 0 { 1 } else { 0 })
+    G.visible(G.get(win, c"next"), if n == LIMIT && page < 49 { 1 } else { 0 })
+    let index = page + 1
+    let caption = tr(win, "Página $index", "Page $index")
+    provide { std.mem.Arena } { G.label_text(G.get(win, c"index"), z(caption)) }
     G.visible(empty, 0)
-    G.visible(scroll, 1)
-    G.scroll_to(G.adjustment(scroll), 0.0)
+    G.visible(list, 1)
     let count = if n == 1 { tr(win, "1 vídeo", "1 video") } else { tr(win, "$n vídeos", "$n videos") }
     note(win, count, false)
 }

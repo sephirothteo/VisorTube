@@ -28,7 +28,7 @@ test "reject files, foreign URLs and bad IDs" {
 test "query is one argument even with punctuation" {
     let text = "árbol & nieve; --exec='x' 🌍"
     assert request("  $text ") == Request.Search(text.clone())
-    let argv = search_args(text)
+    let argv = batch_args(request(text), 0)
     assert argv[argv.len()-2] == "--"
     assert argv[argv.len()-1] == "ytsearch20:$text"
 }

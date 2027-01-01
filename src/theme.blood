@@ -4,45 +4,96 @@ fn apply_theme() needs { G } {
     let provider = G.style_new()
     defer G.unref(provider)
     let css = r#"
-        .body { background: #10151c; color: #f0f3f7; font-size: 15px; }
-        .body .top { margin: 22px 26px 18px; }
-        .body .brand { font-size: 22px; font-weight: 800; letter-spacing: -0.6px; }
-        .body .mark { color: #10151c; background: #55e0ba; padding: 6px 9px; border-radius: 11px; }
-        .body .tag { color: #a4b4c7; font-size: 13px; font-weight: 500; }
-        .body .bar { margin: 0 26px; }
-        .body .bar entry { padding: 8px 14px; min-height: 28px; color: #f2f6fb;
-            background: #1c2531; border-radius: 11px; border: 1px solid #354354; box-shadow: none; }
-        .body .bar entry:focus-within { border-color: #55e0ba; outline: none; }
-        .body .bar entry image { margin-right: 9px; color: #a4b4c7; }
-        .body .bar entry placeholder { color: #a4b4c7; }
-        .body .bar button.search { background: #55e0ba; min-width: 76px; color: #08251d;
-            border: none; padding: 8px 18px; border-radius: 11px; font-weight: 700;
-            box-shadow: none; text-shadow: none; }
-        .body .bar button.search:hover { background: #8cebcf; }
-        .body .bar button.search:active { background: #37c7a2; }
-        .body .activity { margin: 14px 26px 12px; color: #55e0ba; }
-        .body .status { font-size: 13px; font-weight: 600; color: #acbbcd; }
-        .body .problem { color: #ffb595; }
-        .body .lead { font-size: 22px; font-weight: 700; }
-        .body .hero { color: #55e0ba; margin: 0 0 9px; }
-        .body .subtle { color: #a4b4c7; font-size: 14px; }
-        .body .results { background: transparent; padding: 0 18px 4px; }
-        .body .results row { background: #19212c; border-radius: 13px; margin-bottom: 8px;
+        .body { background: #131211; color: #fff5e9; font-size: 15px; }
+        .body .top { margin: 18px 30px; }
+        .body .brand { font-size: 25px; font-weight: 900; letter-spacing: -1.1px; }
+        .body .mark { color: #24120e; background: linear-gradient(130deg,#ff9941,#ff5134);
+            padding: 6px 10px 6px 11px; border-radius: 12px; }
+        .body button, .body .menu > button, .account button.menu-item {
+            border: none; box-shadow: none; text-shadow: none; color: #f4e9dc; background: transparent;
+            padding: 8px 12px; border-radius: 10px; transition: background-color 140ms, border-color 140ms; }
+        .body button.login { background: #2a2521; color: #fff5e9; font-weight: 650;
+            font-size: 14px; padding: 9px 14px; border: 1px solid #443831; }
+        .body button.login image { color: #ff8757; }
+        .body button.quiet { color: #d2c3b6; font-size: 14px; font-weight: 550; }
+        .body button.login:hover, .body button.quiet:hover, .body .menu > button:hover,
+        .body .menu > button:checked, .account button.menu-item:hover, .account button.menu-item:focus-visible {
+            color: #fff5ec; background: #3a2c25; }
+        .body .menu > button { padding: 8px; }
+        .account contents { background: #211e1b; color: #ffefe4; border: 1px solid #4a3b32; }
+        .account arrow { background: #211e1b; }
+        .account button.menu-item { min-height: 22px; font-size: 14px; }
+        .account button.menu-item image { color: #ff9358; }
+        .body .banner { margin: 0 30px; background: #291a15; border-radius: 21px; }
+        .body .banner .shade { background: linear-gradient(90deg, rgba(20,14,12,.64), rgba(24,13,9,.75) 39%, rgba(32,18,14,0) 65%); }
+        .body .intro { padding: 62px 34px 65px; }
+        .body .headline { font-size: 41px; font-weight: 900; letter-spacing: -1.5px; color: #fff5e4; text-shadow: 0 2px 6px rgba(0,0,0,.4); }
+        .body .banner.compact { background: transparent; border-radius: 0; }
+        .body .compact .intro { padding: 3px 0; }
+        .body .bar entry { padding: 10px 15px; min-height: 26px; min-width: 272px; color: #fff5e9;
+            background: rgba(25,21,19,.96); border-radius: 12px; border: 1px solid #635145; box-shadow: none; }
+        .body .bar entry:focus-within { border-color: #ff9154; outline: none; }
+        .body .bar entry image { margin-right: 7px; color: #ded0c4; }
+        .body .bar entry placeholder { color: #cfbfb2; opacity: 1; }
+        .body .bar entry selection { background: #a53d23; color: #fff8f1; }
+        .body .bar button.search { background: #ff663b; color: #22130c; padding: 8px 21px;
+            border-radius: 12px; font-weight: 800; }
+        .body .bar button.search:hover { background: #ff8955; }
+        .body .bar button.search:active { background: #ff5127; }
+        .body .activity { min-height: 24px; margin: 4px 30px; color: #ff7849; }
+        .body .status { font-size: 13px; font-weight: 550; color: #cabbaf; }
+        .body .problem { color: #ffab8b; }
+        .body .lead { font-size: 22px; font-weight: 800; letter-spacing: -.5px; }
+        .body .library { margin: 0 30px 24px; }
+        .body .library flowboxchild { padding: 0; border: 0; }
+        .body .library button.quiet { padding: 7px 0 7px 10px; font-size: 13px; }
+        .body .library button.quiet:hover { color: #ff8653; background: transparent; }
+        .body button.tile { padding: 17px 19px; color: #f6ede4; font-weight: 650;
+            background: #211f1d; border: 1px solid #35302b; border-radius: 15px; }
+        .body button.tile .external { color: #897a70; font-size: 16px; }
+        .body button.tile .coral { color: #ff714b; }
+        .body button.tile .gold { color: #ffbf50; }
+        .body button.tile .rose { color: #ff8b89; }
+        .body button.tile .peach { color: #ff9f61; }
+        .body button.tile:hover, .body button.tile:focus-visible { background: #30251f; border-color: #9c573a; }
+        .body button.tile:hover .external { color: #ff9154; }
+        .body button.tile:active { background: #39291f; }
+        .body .players { padding: 3px; border-radius: 10px; background: #262220; }
+        .body .players button { padding: 5px 13px; min-height: 20px; font-weight: 700; color: #c6b7ad; font-size: 13px; }
+        .body .players button:hover { color: #fff5e9; }
+        .body .players button:checked { background: #563021; color: #ffab76; border-radius: 8px; }
+        .body button:focus-visible { outline: 2px solid #ff8757; outline-offset: -2px; }
+        .body .subtle { color: #beafa3; font-size: 14px; }
+        .body .results { background: transparent; padding: 4px 30px 10px; }
+        .body .results row { background: #201d1b; border-radius: 14px; margin-bottom: 9px;
             padding: 10px 16px 10px 10px; }
-        .body .results row:hover, .body .results row:focus { background: #232f3b; }
-        .body .results row:focus-visible { outline: 2px solid #55e0ba; outline-offset: -2px; }
-        .body .cover { border-radius: 8px; background: #0e141b; color: #708698; }
-        .body .title { color: #f2f6fb; font-weight: 650; font-size: 15px; }
-        .body .channel { color: #a4b4c7; font-size: 13px; }
+        .body .results row:hover, .body .results row:focus { background: #302720; }
+        .body .results row:focus-visible { outline: 2px solid #ff8757; outline-offset: -2px; }
+        .body .cover { border-radius: 9px; background: #151312; color: #9c7d68; }
+        .body .title { color: #fff5e9; font-weight: 650; font-size: 16px; }
+        .body .channel { color: #c7b5a7; font-size: 13px; }
         .body .duration { font-size: 11px; font-weight: 700; color: white; margin: 5px;
-            padding: 2px 5px; background: rgba(0,0,0,0.84); border-radius: 4px; }
-        .body .live { background: #ba394d; }
-        .body button.copy { color: #a4b4c7; background: transparent; padding: 5px;
-            box-shadow: none; border: 0; border-radius: 6px; }
-        .body button.copy:hover, .body button.copy:focus-visible { background: #354354; color: white; }
-        .body .play { color: #55e0ba; margin-left: 4px; }
-        .body .footer { padding: 13px 26px; border-top: 1px solid #263341; }
+            padding: 2px 5px; background: rgba(0,0,0,.84); border-radius: 4px; }
+        .body .live { background: #c32d1d; }
+        .body button.copy { color: #cab7a8; padding: 5px; border-radius: 7px; }
+        .body button.copy:hover, .body button.copy:focus-visible { background: #473127; color: #fff5e9; }
+        .body .play { color: #ff7942; margin-left: 4px; }
+        .body .footer { padding: 13px 30px; border-top: 1px solid #322d29; }
         .body .footer label { font-size: 12px; }
+        .body.narrow .top { margin: 14px 18px; }
+        .body.narrow .banner { margin: 0 18px; }
+        .body.narrow .intro { padding: 37px 20px; }
+        .body.narrow .headline { font-size: 30px; letter-spacing: -.8px; }
+        .body.narrow .banner .shade { background: linear-gradient(90deg, rgba(20,14,12,.8), rgba(27,14,10,.63) 56%, transparent 90%); }
+        .body.narrow .compact .intro { padding: 3px 0; }
+        .body.narrow .bar entry { min-width: 217px; padding: 8px 10px; }
+        .body.narrow .bar button.search { padding: 7px 14px; }
+        .body.narrow .library { margin: 0 18px 19px; }
+        .body.narrow .activity { margin: 3px 18px; }
+        .body.narrow .results { padding: 5px 16px; }
+        .body.narrow .title { font-size: 14px; }
+        .body.narrow .footer { padding: 9px 18px; }
+        .body.narrow button.tile { padding: 12px 14px; }
     "#
     provide { std.mem.Arena } { G.css(provider, z(css), -1) }
     G.apply(G.display(), provider, 600)

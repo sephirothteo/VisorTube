@@ -1,6 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
   <title>VisorTube</title>
-  <rect x="4" y="4" width="120" height="120" rx="33" fill="#10151c"/>
-  <rect x="19" y="29" width="90" height="68" rx="22" fill="#55e0ba"/>
-  <path d="M53 45a3 3 0 0 0-5 3v30a3 3 0 0 0 5 3l32-16a2.3 2.3 0 0 0 0-4z" fill="#10151c"/>
+  <defs>
+    <linearGradient id="sunset" x1="0" x2="0.9" y1="0" y2="1">
+      <stop stop-color="#ffbb52"/>
+      <stop offset=".54" stop-color="#ff7237"/>
+      <stop offset="1" stop-color="#ff462d"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="33" fill="url(#sunset)"/>
+  <path d="M47 33c-3-1.6-6 .1-6 3.6v54.8c0 3.5 3 5.2 6 3.6l50-27.4a4 4 0 0 0 0-7.2Z" fill="#24120e"/>
 </svg>

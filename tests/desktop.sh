@@ -27,7 +27,14 @@ set -eu
 printf '%s\n' "$@" > "$VT_TMP/args"
 printf '%s\n' "${!#}" >> "$VT_TMP/played"
 STUB
-chmod +x "$VT_TMP/bin/yt-dlp" "$VT_TMP/bin/mpv"
+cat > "$VT_TMP/bin/brave" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+test "$#" = 1 || exit 3
+printf '%s\n' "$1" >> "$VT_TMP/web"
+STUB
+chmod +x "$VT_TMP/bin/yt-dlp" "$VT_TMP/bin/mpv" "$VT_TMP/bin/brave"
+export VISORTUBE_BROWSER=brave
 export PATH="$VT_TMP/bin:$PATH" HOME="$VT_TMP/home"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CACHE_HOME="$HOME/.cache" XDG_RUNTIME_DIR="$VT_TMP/run"
@@ -36,7 +43,7 @@ export VISORTUBE_LANG=es VISORTUBE_THUMBNAILS=0 GDK_BACKEND=x11 GSK_RENDERER=cai
 export LIBGL_ALWAYS_SOFTWARE=1 GDK_SCALE=1 LANG=C.UTF-8
 export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
-timeout 35s dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -extension GLX -nolisten tcp' bash -s <<'TEST'
+timeout 55s dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -extension GLX -nolisten tcp' bash -s <<'TEST'
 set -euo pipefail
 wait_for() {
     for _ in {1..120}; do
@@ -51,11 +58,33 @@ enter() {
     xdotool type --delay 6 -- "$1"
     xdotool key Return
 }
-"$VT_BIN" > "$VT_TMP/log" 2>&1 & app=$!
-trap 'cat "$VT_TMP/log"; kill "$app" 2>/dev/null || true' EXIT
-id=$(timeout 8s xdotool search --sync --onlyvisible --name '^VisorTube$' | head -1)
-xdotool windowfocus "$id"
-sleep 0.3
+start_window() {
+    "$VT_BIN" >> "$VT_TMP/log" 2>&1 & app=$!
+    id=$(timeout 8s xdotool search --sync --onlyvisible --name '^VisorTube$' | head -1)
+    xdotool windowfocus "$id"
+    sleep 0.3
+}
+trap 'cat "$VT_TMP/log"; if test -n "${app:-}"; then kill "$app" 2>/dev/null || true; fi' EXIT
+"$VT_BIN" --open login
+wait_for grep -qFx 'https://www.youtube.com/signin?next=%2Ffeed%2Fyou' "$VT_TMP/web"
+"$VT_BIN" --open switch
+wait_for grep -qFx 'https://www.youtube.com/channel_switcher' "$VT_TMP/web"
+"$VT_BIN" --open studio
+wait_for grep -qFx -- '--app=https://studio.youtube.com/' "$VT_TMP/web"
+if "$VT_BIN" --open 'https://example.org/' 2>/dev/null; then exit 1; fi
+if VISORTUBE_BROWSER='brave --guest' "$VT_BIN" --open login 2>/dev/null; then exit 1; fi
+test "$(wc -l < "$VT_TMP/web")" -eq 3
+start_window
+xdotool key ctrl+s ctrl+m ctrl+h
+wait_for grep -qFx -- '--app=https://www.youtube.com/feed/subscriptions' "$VT_TMP/web"
+wait_for grep -qFx -- '--app=https://www.youtube.com/feed/you' "$VT_TMP/web"
+wait_for grep -qFx -- '--app=https://www.youtube.com/feed/history' "$VT_TMP/web"
+xdotool key ctrl+l
+xdotool type --delay 8 -- 'garden & sky'
+xdotool key ctrl+Return
+wait_for grep -qFx -- '--app=https://www.youtube.com/results?search_query=garden%20%26%20sky' "$VT_TMP/web"
+enter 'https://www.youtube.com/playlist?list=WL'
+wait_for grep -qFx -- '--app=https://www.youtube.com/playlist?list=WL' "$VT_TMP/web"
 enter 'https://example.org/invalid'
 sleep 0.15
 test ! -e "$VT_TMP/played"
@@ -80,8 +109,31 @@ wait_for grep -qFx 'https://www.youtube.com/watch?v=xYz_2345678' "$VT_TMP/played
 enter 'https://youtu.be/0123456789x?t=20'
 wait_for grep -qFx 'https://www.youtube.com/watch?v=0123456789x' "$VT_TMP/played"
 test "$(wc -l < "$VT_TMP/played")" -eq 3
+enter 'https://www.youtube.com/@Example/videos'
+wait_for grep -qFx 'https://www.youtube.com/@Example/videos' "$VT_TMP/search"
+enter 'https://www.youtube.com/playlist?list=PL0x_s9-abcA01234&index=10'
+wait_for grep -qFx 'https://www.youtube.com/playlist?list=PL0x_s9-abcA01234' "$VT_TMP/search"
+sleep .35
+xdotool key Down ctrl+Return
+wait_for grep -qFx -- '--app=https://www.youtube.com/watch?v=Ab12_CD-ef3' "$VT_TMP/web"
+xdotool key alt+Home ctrl+2
+wait_for grep -qFx 'YouTube=true' "$XDG_CONFIG_HOME/visortube/player.ini"
 xdotool key ctrl+q
 wait "$app"
-if grep -E 'CRITICAL|assertion .+ failed|panic|segmentation fault' "$VT_TMP/log"; then exit 1; fi
+app=
+start_window
+enter 'https://youtu.be/0123456789x'
+wait_for grep -qFx -- '--app=https://www.youtube.com/watch?v=0123456789x' "$VT_TMP/web"
+test "$(wc -l < "$VT_TMP/played")" -eq 3
+xdotool key ctrl+1
+wait_for grep -qFx 'YouTube=false' "$XDG_CONFIG_HOME/visortube/player.ini"
+xdotool windowsize "$id" 510 460
+sleep .2
+xdotool windowsize "$id" 988 734
+sleep .2
+xdotool key ctrl+q
+wait "$app"
+app=
+if grep -E 'CRITICAL|assertion .+ failed|panic|segmentation fault|Theme parser error' "$VT_TMP/log"; then exit 1; fi
 echo 'Desktop test passed'
 TEST

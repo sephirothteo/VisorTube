@@ -2,14 +2,39 @@
 Type=Application
 Name=VisorTube
 GenericName=YouTube video player
-GenericName[es]=Reproductor de vídeos de YouTube
-Comment=Search on YouTube and watch videos with mpv
-Comment[es]=Busca en YouTube y reproduce vídeos con mpv
+GenericName[es]=Reproductor de YouTube
+Comment=Explore channels and playlists, then watch in mpv or YouTube
+Comment[es]=Explora canales y listas y reproduce con mpv o YouTube
 Categories=AudioVideo;Video;Player;
-Keywords=YouTube;mpv;video;search;
-Keywords[es]=YouTube;mpv;vídeos;buscar;
+Keywords=YouTube;mpv;video;search;subscriptions;playlists;
+Keywords[es]=YouTube;mpv;vídeos;buscar;suscripciones;listas;
 Icon=visortube
 Exec=visortube
 StartupWMClass=visortube
 Terminal=false
 StartupNotify=false
+Actions=SignIn;Subscriptions;Channel;Later;Studio;
+
+[Desktop Action SignIn]
+Name=Sign in to YouTube
+Name[es]=Iniciar sesión en YouTube
+Exec=visortube --open login
+
+[Desktop Action Subscriptions]
+Name=Subscriptions
+Name[es]=Suscripciones
+Exec=visortube --open subscriptions
+
+[Desktop Action Channel]
+Name=My channel
+Name[es]=Mi canal
+Exec=visortube --open channel
+
+[Desktop Action Later]
+Name=Watch later
+Name[es]=Ver más tarde
+Exec=visortube --open later
+
+[Desktop Action Studio]
+Name=YouTube Studio
+Exec=visortube --open studio

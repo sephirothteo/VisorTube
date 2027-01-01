@@ -1,0 +1,90 @@
+namespace visortube
+
+fn media_key(value: str) -> bool {
+    for i in 0..value.len() {
+        let c = value.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != 45 && c != 95 { return false }
+    }
+    true
+}
+
+fn valid_channel(value: str) -> bool {
+    value.len() == 24 && value.starts_with("UC") && media_key(value)
+}
+
+fn channel_feed(id: str) -> str {
+    if !valid_channel(id) { return "" }
+    "https://www.youtube.com/channel/$id/videos"
+}
+
+fn handle_feed(text: str) -> str {
+    if !text.starts_with("@") { return "" }
+    let raw = text[1..text.len()].clone()
+    let bytes = std.enc.percent_decode_bytes(raw) ?? []
+    let handle = std.text.from_utf8(bytes) ?? ""
+    if handle.is_empty() || handle.len() > 160 || handle == "." || handle == ".." { return "" }
+    for ch in handle.chars() {
+        if ch < 128 {
+            if !std.text.is_ascii_alnum(ch.to_u8()) && ch != 46 && ch != 45 && ch != 95 { return "" }
+        } else if ch < 160 || (ch >= 8234 && ch <= 8238) { return "" }
+    }
+    "https://www.youtube.com/@$handle/videos"
+}
+
+fn playlist(value: str) -> Request {
+    if value == "LL" { return .Page("liked") }
+    if value == "WL" { return .Page("later") }
+    if value.len() < 10 || value.len() > 80 || !media_key(value) { return .Invalid }
+    .Browse("https://www.youtube.com/playlist?list=$value")
+}
+
+// Keep private lists and account views in YouTube, even in mpv mode.
+fn collection(path: Vec<str>, parts: Vec<str>) -> Request {
+    if path.len() < 2 { return .Invalid }
+    if path.len() == 2 && path[1] == "playlist" && parts.len() == 2 {
+        for field in parts[1].split("&") {
+            if field.starts_with("list=") { return playlist(field[5..field.len()].clone()) }
+        }
+        return .Invalid
+    }
+    if path.len() == 3 && path[1] == "feed" {
+        for page in ["subscriptions", "history", "playlists", "channels"] {
+            if path[2] == page { return .Page(page.clone()) }
+        }
+        if path[2] == "you" { return .Page("channel") }
+    }
+    let url = if path[1] == "channel" && (path.len() == 3 ||
+        (path.len() == 4 && (path[3] == "videos" || path[3].is_empty()))) {
+        channel_feed(path[2])
+    } else if path.len() == 2 || (path.len() == 3 && (path[2] == "videos" || path[2].is_empty())) {
+        handle_feed(path[1])
+    } else { "" }
+    if url.is_empty() { .Invalid } else { .Browse(move url) }
+}
+
+fn batch_args(input: Request, page: u64) -> Vec<str> {
+    if page >= 50 { return [] }
+    let first = page * LIMIT + 1
+    let end = (page + 1) * LIMIT
+    let source = match input {
+        .Search(query) => "ytsearch$end:$query",
+        .Browse(url) => url.clone(),
+        _ => return [],
+    }
+    [
+        "yt-dlp", "--ignore-config", "--flat-playlist", "--no-cache-dir",
+        "--no-progress", "--no-warnings", "--socket-timeout", "10",
+        "--retries", "1", "--extractor-retries", "1", "--playlist-start",
+        "$first", "--playlist-end", "$end", "--dump-json", "--", source,
+    ]
+}
+
+fn web_target(input: Request) -> str {
+    match input {
+        .Page(page) => youtube_page(page),
+        .Search(query) => youtube_search(query),
+        .Watch(id) => watch_url(id),
+        .Browse(url) => url.clone(),
+        _ => "",
+    }
+}

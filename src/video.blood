@@ -6,6 +6,7 @@ struct Video {
     id: str
     title: str
     channel: str
+    channel_id: str
     duration: str
     live: bool
 }
@@ -16,22 +17,19 @@ enum Request {
     Invalid
     Search(str)
     Watch(str)
+    Browse(str)
+    Page(str)
 }
 
 fn valid_id(id: str) -> bool {
-    if id.len() != 11 { return false }
-    for i in 0..id.len() {
-        let c = id.byte(i)
-        if !std.text.is_ascii_alnum(c) && c != 45 && c != 95 { return false }
-    }
-    true
+    id.len() == 11 && media_key(id)
 }
 
 fn watch(id: str) -> Request {
     if valid_id(id) { .Watch(id.clone()) } else { .Invalid }
 }
 
-// Accept explicit video links only. Query parameters never reach the player.
+// Only canonical video IDs reach the player. Rebuild public collections separately.
 fn request(raw: str) -> Request {
     let s = raw.trim()
     if s.is_empty() { return .Empty }
@@ -62,7 +60,8 @@ fn request(raw: str) -> Request {
                 if field.starts_with("v=") { return watch(field[2..field.len()].clone()) }
             }
         }
-        return .Invalid
+        if host == "www.youtube-nocookie.com" { return .Invalid }
+        return collection(path, parts)
     }
     if cut != 0 || lower.contains("://") || lower.starts_with("file:") ||
        lower.starts_with("javascript:") || lower.starts_with("data:") ||
@@ -72,15 +71,6 @@ fn request(raw: str) -> Request {
 
 fn watch_url(id: str) -> str {
     "https://www.youtube.com/watch?v=$id"
-}
-
-fn search_args(query: str) -> Vec<str> {
-    [
-        "yt-dlp", "--ignore-config", "--flat-playlist", "--no-cache-dir",
-        "--no-progress", "--no-warnings", "--socket-timeout", "10",
-        "--retries", "1", "--extractor-retries", "1", "--playlist-end",
-        "$LIMIT", "--dump-json", "--", "ytsearch$LIMIT:$query",
-    ]
 }
 
 fn player_args(id: str) -> Vec<str> {
@@ -122,9 +112,11 @@ fn parse_line(line: str) -> Option<Video> {
     let key = label_value(obj, "ie_key")
     if !valid_id(id) || title.is_empty() || (!key.is_empty() && key != "Youtube") { return .None }
     let channel = label_value(obj, "channel")
+    let channel_id = label_value(obj, "channel_id")
     let by = if channel.is_empty() { label_value(obj, "uploader") } else { move channel }
     .Some(Video {
         id, title, channel: by,
+        channel_id: if valid_channel(channel_id) { move channel_id } else { "" },
         duration: label_value(obj, "duration_string"),
         live: label_value(obj, "live_status") == "is_live",
     })

@@ -18,6 +18,7 @@ fn spawn(args: Vec<str>, flags: i32) -> u64 needs { G } {
 }
 
 fn busy(win: u64, pending: bool) needs { G } {
+    G.visible(G.get(win, c"retry"), 0)
     let spinner = G.get(win, c"spinner")
     let state = if pending { 1i32 } else { 0i32 }
     G.visible(spinner, state)
@@ -86,6 +87,14 @@ pub fn found(p: u64, result: u64, win: u64) needs { G } {
         note(win, tr(win, "No se pudo buscar. Revisa la conexión y la versión de yt-dlp.", "Search failed. Check your connection and yt-dlp version."), true)
         return
     }
+    let page = G.get(p, c"page")
+    if page > 0 && rows.is_empty() {
+        G.visible(G.get(win, c"next"), 0)
+        note(win, tr(win, "Has llegado al final.", "No more videos."), false)
+        return
+    }
+    remember(win, c"source", stored(p, c"source"))
+    G.put(win, c"page", page)
     show_results(win, rows)
     if failed {
         note(win, tr(win, "Resultados parciales. La búsqueda se interrumpió.", "Partial results. The search was interrupted."), false)
@@ -100,6 +109,7 @@ pub fn playback_finished(p: u64, result: u64, win: u64) needs { G } {
     if G.get(win, c"closed") != 0 || G.get(win, c"player") != p { return }
     G.put(win, c"player", 0)
     if ok == 0 || G.success(p) == 0 {
+        G.visible(G.get(win, c"retry"), 1)
         note(win, tr(win, "mpv no pudo abrir el vídeo. Comprueba el enlace y actualiza yt-dlp.", "mpv could not open this video. Check the URL and update yt-dlp."), true)
     } else {
         note(win, tr(win, "Reproducción finalizada.", "Playback finished."), false)
@@ -109,8 +119,15 @@ pub fn playback_finished(p: u64, result: u64, win: u64) needs { G } {
 fn play(win: u64, id: str) needs { G } {
     stop_search(win)
     busy(win, false)
+    G.put(win, c"player", 0)
+    if G.active(G.get(win, c"web")) != 0 {
+        open_web(win, watch_url(id))
+        return
+    }
+    remember(win, c"last-video", id)
     let p = spawn(player_args(id), 32)
     if p == 0 {
+        G.visible(G.get(win, c"retry"), 1)
         note(win, tr(win, "No se pudo iniciar mpv. Comprueba su instalación.", "Could not start mpv. Check that it is installed."), true)
         return
     }
@@ -119,15 +136,17 @@ fn play(win: u64, id: str) needs { G } {
     note(win, tr(win, "Abriendo el vídeo en mpv…", "Opening video in mpv…"), false)
 }
 
-fn search(win: u64, query: str) needs { G } {
+fn search(win: u64, query: str, page: u64) needs { G } {
     stop_search(win)
     G.put(win, c"player", 0)
-    let p = spawn(search_args(query), 36)
+    let p = spawn(batch_args(request(query), page), 36)
     if p == 0 {
         busy(win, false)
         note(win, tr(win, "No se encuentra yt-dlp. Instálalo para buscar.", "yt-dlp was not found. Install it to search."), true)
         return
     }
+    remember(p, c"source", query)
+    G.put(p, c"page", page)
     G.put(win, c"search", p)
     busy(win, true)
     note(win, tr(win, "Buscando en YouTube…", "Searching YouTube…"), false)
@@ -148,9 +167,11 @@ fn submit(win: u64, sender: u64) needs { G } {
             let _ok = G.focus(entry)
             note(win, tr(win, "Escribe un tema o pega un enlace de YouTube.", "Enter a topic or paste a YouTube link."), false)
         },
-        .Invalid => note(win, tr(win, "Enlace no válido. Usa un vídeo de YouTube o una búsqueda.", "Invalid link. Use a YouTube video link or a search term."), true),
+        .Invalid => note(win, tr(win, "Usa un vídeo, canal o lista de YouTube, o escribe una búsqueda.", "Enter a YouTube video, channel, playlist or search term."), true),
         .Watch(id) => play(win, id),
-        .Search(query) => search(win, query),
+        .Search(_) => search(win, text, 0),
+        .Browse(_) => search(win, text, 0),
+        .Page(page) => open_web(win, youtube_page(page)),
     }
 }
 
@@ -163,4 +184,33 @@ pub fn submitted(sender: u64, win: u64) needs { G } {
 pub fn row_activated(_list: u64, row: u64, win: u64) needs { G } {
     let id = G.get_name(row).to_str() ?? ""
     if valid_id(id) { play(win, id) }
+}
+
+
+fn browse_channel(win: u64, id: str) needs { G } {
+    let source = channel_feed(id)
+    if source.is_empty() { return }
+    provide { std.mem.Arena } { G.value(G.get(win, c"entry"), z(source)) }
+    search(win, source, 0)
+}
+
+fn change_page(win: u64, forward: bool) needs { G } {
+    if G.get(win, c"search") != 0 { return }
+    let current = G.get(win, c"page")
+    if (!forward && current == 0) || (forward && current >= 49) { return }
+    let page = if forward { current + 1 } else { current - 1 }
+    let source = stored(win, c"source")
+    if source.is_empty() { return }
+    provide { std.mem.Arena } { G.value(G.get(win, c"entry"), z(source)) }
+    search(win, source, page)
+}
+
+fn web_entry(win: u64) needs { G } {
+    let text = G.text(G.get(win, c"entry")).to_str() ?? ""
+    let url = web_target(request(text))
+    if url.is_empty() {
+        note(win, tr(win, "Escribe una búsqueda o un enlace de YouTube.", "Type a search or a YouTube link."), true)
+        return
+    }
+    open_web(win, url)
 }

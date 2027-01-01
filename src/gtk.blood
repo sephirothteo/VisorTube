@@ -81,6 +81,13 @@ extern service G {
     fn overlay() -> u64 = "gtk_overlay_new"
     fn base(w: u64, child: u64) = "gtk_overlay_set_child"
     fn layer(w: u64, child: u64) = "gtk_overlay_add_overlay"
+    fn viewport() -> u64 = "gtk_drawing_area_new"
+    fn measure(overlay: u64, child: u64, value: i32) = "gtk_overlay_set_measure_overlay"
+    fn markup(label: u64, text: std.ffi.CStr) = "gtk_label_set_markup"
+    fn entry_max_width(entry: u64, chars: i32) = "gtk_editable_set_max_width_chars"
+    fn static_bytes(data: u64, size: u64) -> u64 = "g_bytes_new_static"
+    fn poster() -> u64 = "vt_poster"
+    fn poster_size() -> u64 = "vt_poster_length"
     fn picture() -> u64 = "gtk_picture_new"
     fn fit(w: u64, fit: i32) = "gtk_picture_set_content_fit"
     fn paint(w: u64, paintable: u64) = "gtk_picture_set_paintable"
@@ -89,6 +96,45 @@ extern service G {
     fn css(provider: u64, data: std.ffi.CStr, length: i64) = "gtk_css_provider_load_from_data"
     fn display() -> u64 = "gdk_display_get_default"
     fn apply(display: u64, provider: u64, priority: u32) = "gtk_style_context_add_provider_for_display"
+
+    fn save_text(obj: u64, key: std.ffi.CStr, value: std.ffi.CStr, drop: u64) = "g_object_set_data_full"
+    fn dup_text(text: std.ffi.CStr) -> std.ffi.CStr = "g_strdup"
+    fn read_text(obj: u64, key: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_object_get_data"
+    @c_symbol("g_free")
+    fn free_fn() -> std.ffi.CFn<fn(u64)>
+    fn config_dir() -> std.ffi.CStr = "g_get_user_config_dir"
+    fn make_dirs(path: std.ffi.CStr, mode: i32) -> i32 = "g_mkdir_with_parents"
+    fn key_file() -> u64 = "g_key_file_new"
+    fn key_free(file: u64) = "g_key_file_unref"
+    fn key_load(file: u64, path: std.ffi.CStr, flags: i32, err: u64) -> i32 = "g_key_file_load_from_file"
+    fn key_save(file: u64, path: std.ffi.CStr, err: u64) -> i32 = "g_key_file_save_to_file"
+    fn key_get(file: u64, group: std.ffi.CStr, key: std.ffi.CStr, err: u64) -> i32 = "g_key_file_get_boolean"
+    fn key_put(file: u64, group: std.ffi.CStr, key: std.ffi.CStr, value: i32) = "g_key_file_set_boolean"
+    fn default_handler(scheme: std.ffi.CStr) -> u64 = "g_app_info_get_default_for_uri_scheme"
+    fn executable(app: u64) -> Option<std.ffi.CStr> = "g_app_info_get_executable"
+    fn open_uri(uri: std.ffi.CStr, ctx: u64, err: u64) -> i32 = "g_app_info_launch_default_for_uri"
+    fn find_program(name: std.ffi.CStr) -> u64 = "g_find_program_in_path"
+    fn button_child(button: u64, child: u64) = "gtk_button_set_child"
+    fn menu_button() -> u64 = "gtk_menu_button_new"
+    fn menu_icon(menu: u64, icon: std.ffi.CStr) = "gtk_menu_button_set_icon_name"
+    fn popover() -> u64 = "gtk_popover_new"
+    fn popover_child(popover: u64, child: u64) = "gtk_popover_set_child"
+    fn menu_popover(menu: u64, popover: u64) = "gtk_menu_button_set_popover"
+    fn popdown(popover: u64) = "gtk_popover_popdown"
+    fn flow() -> u64 = "gtk_flow_box_new"
+    fn flow_mode(flow: u64, mode: i32) = "gtk_flow_box_set_selection_mode"
+    fn flow_min(flow: u64, items: u32) = "gtk_flow_box_set_min_children_per_line"
+    fn flow_max(flow: u64, items: u32) = "gtk_flow_box_set_max_children_per_line"
+    fn flow_equal(flow: u64, value: i32) = "gtk_flow_box_set_homogeneous"
+    fn flow_row(flow: u64, spacing: u32) = "gtk_flow_box_set_row_spacing"
+    fn flow_column(flow: u64, spacing: u32) = "gtk_flow_box_set_column_spacing"
+    fn flow_add(flow: u64, child: u64) = "gtk_flow_box_append"
+    fn natural_height(scroll: u64, value: i32) = "gtk_scrolled_window_set_propagate_natural_height"
+    fn max_height(scroll: u64, height: i32) = "gtk_scrolled_window_set_max_content_height"
+    fn toggle(text: std.ffi.CStr) -> u64 = "gtk_toggle_button_new_with_label"
+    fn group(button: u64, other: u64) = "gtk_toggle_button_set_group"
+    fn toggle_set(button: u64, active: i32) = "gtk_toggle_button_set_active"
+    fn active(button: u64) -> i32 = "gtk_toggle_button_get_active"
 
     fn spawn(@ptr args: [u64], flags: i32, err: u64) -> u64 = "g_subprocess_newv"
     fn capture(p: u64, input: u64, cancel: u64, callback: u64, data: u64) = "g_subprocess_communicate_async"
@@ -115,6 +161,12 @@ extern service G {
     fn receive(session: u64, result: u64, err: u64) -> u64 = "soup_session_send_and_read_finish"
     fn texture(data: u64, err: u64) -> u64 = "gdk_texture_new_from_bytes"
 
+    @c_symbol("vt_resize")
+    fn resize_fn() -> std.ffi.CFn<fn(u64, i32, i32, u64)>
+    @c_symbol("vt_command")
+    fn command_fn() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("vt_preference")
+    fn preference_fn() -> std.ffi.CFn<fn(u64, u64)>
     @c_symbol("vt_copy")
     fn copy_fn() -> std.ffi.CFn<fn(u64, u64)>
     @c_symbol("vt_close")

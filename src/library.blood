@@ -1,0 +1,188 @@
+namespace visortube
+
+// Home, the account menu and the desktop actions share the same destinations.
+fn command(win: u64, name: str) needs { G } {
+    match name {
+        "start" => home(win),
+        "previous" => change_page(win, false),
+        "next" => change_page(win, true),
+        "web" => web_entry(win),
+        "retry" => {
+            let id = stored(win, c"last-video")
+            if valid_id(id) { open_web(win, watch_url(id)) }
+        },
+        _ => {
+            let url = youtube_page(name)
+            if !url.is_empty() { open_web(win, url) }
+        },
+    }
+}
+
+@c_fn("vt_command")
+pub fn clicked(sender: u64, win: u64) needs { G } {
+    G.popdown(G.get(win, c"menu"))
+    let name = G.get_name(sender).to_str() ?? ""
+    if name.starts_with("video-") {
+        let id = name[6..name.len()].clone()
+        if valid_id(id) { open_web(win, watch_url(id)) }
+    } else if name.starts_with("channel-") {
+        browse_channel(win, name[8..name.len()].clone())
+    } else { command(win, name) }
+}
+
+@c_fn("vt_preference")
+pub fn preference_changed(button: u64, win: u64) needs { G } {
+    if G.active(button) == 0 { return }
+    let web = button == G.get(win, c"web")
+    let state = if web { 1i32 } else { 0i32 }
+    if !save_preference(state) {
+        note(win, tr(win, "No se pudo guardar el reproductor. Se usará en esta ventana.", "Could not save your player choice. It applies to this window."), true)
+    } else if web {
+        note(win, tr(win, "Los vídeos se abrirán en YouTube con el perfil del navegador.", "Videos open on YouTube using your browser profile."), false)
+    } else {
+        note(win, tr(win, "Los vídeos se abrirán en mpv sin iniciar sesión.", "Videos open in mpv without signing in."), false)
+    }
+}
+
+fn bind(win: u64, button: u64, name: str, hint: str) needs { G } {
+    provide { std.mem.Arena } {
+        G.set_name(button, z(name))
+        G.tooltip(button, z(hint))
+    }
+    action(button, c"clicked", G.command_fn().raw(), win)
+}
+
+fn tool(win: u64, name: str, icon: std.ffi.CStr, hint: str) -> u64 needs { G } {
+    let w = G.icon_button(icon)
+    G.style(w, c"copy")
+    G.valign(w, 3)
+    bind(win, w, name, hint)
+    w
+}
+
+fn link_button(win: u64, name: str, icon: std.ffi.CStr, title: str, style: std.ffi.CStr) -> u64 needs { G } {
+    let button = G.button(c"")
+    let content = G.box_new(0, 10)
+    G.append(content, image(icon, 18))
+    let text = label(title, c"link-text")
+    G.width(text, 1)
+    G.append(content, text)
+    G.button_child(button, content)
+    G.width(button, 0)
+    G.style(button, style)
+    bind(win, button, name, title)
+    button
+}
+
+fn item(win: u64, parent: u64, name: str, icon: std.ffi.CStr, es: str, en: str) needs { G } {
+    G.append(parent, link_button(win, name, icon, tr(win, es, en), c"menu-item"))
+}
+
+fn menu(win: u64) -> u64 needs { G } {
+    let button = G.menu_button()
+    G.menu_icon(button, c"open-menu-symbolic")
+    provide { std.mem.Arena } { G.tooltip(button, z(tr(win, "Cuenta y más opciones", "Account and more"))) }
+    G.style(button, c"menu")
+    let popup = G.popover()
+    G.put(win, c"menu", popup)
+    G.style(popup, c"account")
+    G.halign(popup, 2)
+    let scroll = G.scroll()
+    G.scroll_policy(scroll, 2, 1)
+    G.min_size(scroll, 266, 235)
+    G.natural_height(scroll, 1)
+    G.max_height(scroll, 540)
+    let list = column(2)
+    item(win, list, "home", c"go-home-symbolic", "Inicio de YouTube", "YouTube home")
+    item(win, list, "switch", c"system-switch-user-symbolic", "Cambiar de cuenta", "Switch account")
+    item(win, list, "channel", c"avatar-default-symbolic", "Mi canal", "My channel")
+    item(win, list, "subscriptions", c"folder-videos-symbolic", "Suscripciones", "Subscriptions")
+    item(win, list, "channels", c"view-list-symbolic", "Gestionar suscripciones", "Manage subscriptions")
+    item(win, list, "videos", c"video-x-generic-symbolic", "Mis vídeos", "My videos")
+    item(win, list, "studio", c"camera-video-symbolic", "YouTube Studio", "YouTube Studio")
+    item(win, list, "upload", c"list-add-symbolic", "Subir vídeo", "Upload video")
+    item(win, list, "shorts", c"media-playback-start-symbolic", "Shorts", "Shorts")
+    item(win, list, "live", c"applications-multimedia-symbolic", "En directo", "Live")
+    item(win, list, "music", c"audio-x-generic-symbolic", "YouTube Music", "YouTube Music")
+    item(win, list, "notifications", c"alarm-symbolic", "Notificaciones", "Notifications")
+    item(win, list, "privacy", c"changes-prevent-symbolic", "Privacidad", "Privacy")
+    item(win, list, "account", c"preferences-system-symbolic", "Ajustes de YouTube", "YouTube settings")
+    G.scroll_child(scroll, list)
+    G.popover_child(popup, scroll)
+    G.menu_popover(button, popup)
+    button
+}
+
+fn player_choice(win: u64) -> u64 needs { G } {
+    let players = G.box_new(0, 1)
+    G.style(players, c"players")
+    let local = G.toggle(c"mpv")
+    let web = G.toggle(c"YouTube")
+    G.put(win, c"web", web)
+    G.put(win, c"local", local)
+    G.group(web, local)
+    if web_preference() { G.toggle_set(web, 1) } else { G.toggle_set(local, 1) }
+    provide { std.mem.Arena } {
+        G.tooltip(local, z(tr(win, "Ver vídeos en mpv sin cuenta", "Play videos in mpv without an account")))
+        G.tooltip(web, z(tr(win, "Ver vídeos en YouTube con tu cuenta", "Watch videos on YouTube with your account")))
+    }
+    for button in [local, web] {
+        action(button, c"toggled", G.preference_fn().raw(), win)
+        G.append(players, button)
+    }
+    players
+}
+
+// Every card is a single, focusable action. GTK reflows them at small widths.
+fn card(win: u64, grid: u64, page: str, icon: std.ffi.CStr, es: str, en: str, color: std.ffi.CStr) needs { G } {
+    let title = tr(win, es, en)
+    let button = G.button(c"")
+    bind(win, button, page, title)
+    G.style(button, c"tile")
+    let content = column(15)
+    let top = G.box_new(0, 0)
+    let symbol = image(icon, 24)
+    G.style(symbol, color)
+    G.append(top, symbol)
+    let arrow = label("↗", c"external")
+    G.align(arrow, 1.0)
+    G.valign(arrow, 1)
+    G.width(arrow, 1)
+    G.append(top, arrow)
+    G.append(content, top)
+    G.append(content, label(title, c"tile-title"))
+    G.button_child(button, content)
+    G.width(button, 1)
+    G.min_size(button, 173, -1)
+    G.flow_add(grid, button)
+}
+
+fn library(win: u64) -> u64 needs { G } {
+    let panel = column(15)
+    G.put(win, c"empty", panel)
+    G.style(panel, c"library")
+    let heading = G.box_new(0, 12)
+    G.append(panel, heading)
+    let title = label(tr(win, "Mi biblioteca", "My library"), c"lead")
+    G.width(title, 1)
+    G.append(heading, title)
+    let change = link_button(win, "switch", c"system-switch-user-symbolic", tr(win, "Cambiar cuenta", "Switch account"), c"quiet")
+    G.append(heading, change)
+    let grid = G.flow()
+    G.flow_min(grid, 2)
+    G.flow_max(grid, 4)
+    G.flow_mode(grid, 0)
+    G.flow_equal(grid, 1)
+    G.flow_row(grid, 12)
+    G.flow_column(grid, 12)
+    G.append(panel, grid)
+    card(win, grid, "subscriptions", c"folder-videos-symbolic", "Suscripciones", "Subscriptions", c"coral")
+    card(win, grid, "channel", c"avatar-default-symbolic", "Mi canal", "My channel", c"gold")
+    card(win, grid, "playlists", c"view-list-symbolic", "Listas", "Playlists", c"peach")
+    card(win, grid, "later", c"alarm-symbolic", "Ver más tarde", "Watch later", c"rose")
+    card(win, grid, "liked", c"starred-symbolic", "Me gusta", "Liked videos", c"gold")
+    card(win, grid, "history", c"document-open-recent-symbolic", "Historial", "History", c"rose")
+    card(win, grid, "shorts", c"media-playback-start-symbolic", "Shorts", "Shorts", c"coral")
+    card(win, grid, "studio", c"camera-video-symbolic", "YouTube Studio", "YouTube Studio", c"peach")
+    panel
+}
