@@ -236,9 +236,13 @@ async function offline(browser) {
   assert(await page.evaluate(async () => (await (await caches.open((await caches.keys())[0])).keys())
     .every(request => request.url.startsWith(location.href))));
   await ctx.setOffline(true);
+  await page.locator("#message").waitFor({ state: "visible" });
+  assert.match(await page.textContent("#message"), /internet/);
   await page.reload();
   await page.waitForSelector('html[data-engine="blood"]');
-  assert.match(await page.textContent("#message"), /internet/);
+  // Chromium Headless Shell can report navigator.onLine as true in a new
+  // document while requests still fail. Verify the actual network boundary.
+  assert.equal(await page.evaluate(() => fetch("./uncached").then(() => true, () => false)), false);
   await ctx.close();
   console.log("Offline app shell and static-only cache passed");
 }
