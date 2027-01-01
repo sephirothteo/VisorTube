@@ -1,59 +1,69 @@
 # VisorTube
 
 [![Linux](https://github.com/sephirothteo/VisorTube/actions/workflows/linux.yml/badge.svg)](https://github.com/sephirothteo/VisorTube/actions/workflows/linux.yml)
-[![MIT](https://img.shields.io/badge/license-MIT-55e0ba)](LICENSE)
+[![MIT](https://img.shields.io/badge/license-MIT-ff7040)](LICENSE)
 
-VisorTube es una aplicación de escritorio en [Blood](https://github.com/anomalyco/blood) y GTK 4 para explorar vídeos, canales y listas de YouTube. Elige entre [mpv](https://mpv.io) y el reproductor oficial de YouTube. Disponible en español e inglés.
+Search YouTube, explore channels and playlists, and choose where to watch. VisorTube is built with [Blood](https://github.com/anomalyco/blood) and GTK 4. It supports English and Spanish.
 
-[Descargar](https://github.com/sephirothteo/VisorTube/releases/latest) · [English](#english)
+[Download the latest release](https://github.com/sephirothteo/VisorTube/releases/latest) · [Keyboard shortcuts](#keyboard-shortcuts) · [Build from source](#build-from-source)
 
-## Uso
+![VisorTube cover art featuring a listener wearing headphones at sunset](data/cover.jpg)
 
-- Escribe una consulta o pega un enlace a un vídeo, un canal o una lista. Navega en páginas de hasta 20 resultados. También se admiten vídeos cortos y directos.
-- Elige **Iniciar sesión** para entrar en Google desde el navegador. **Cambiar cuenta** abre el selector de YouTube. **Mi canal** abre la pestaña personal de la cuenta activa, donde puedes pulsar **Ver canal**.
-- Abre tus suscripciones, listas, historial, vídeos favoritos y pendientes desde la portada. El menú incluye la gestión de suscripciones, YouTube Studio, tus vídeos, la subida de vídeos, música y ajustes de privacidad.
-- **mpv** reproduce sin cuenta. **YouTube** usa el perfil del navegador para ver, comentar o guardar vídeos. El icono de ventana de cada resultado abre solo ese vídeo en YouTube y el de persona busca más vídeos del canal cuando hay un identificador disponible.
+## Watch a video
 
-| Atajo | Acción |
+Type a search or paste a YouTube video, channel or playlist link. Browse up to 20 results per page. Each row has a copy button and an option to open the video on YouTube. When channel information is available, the profile button shows more from that channel.
+
+Choose **mpv** for local playback without an account. Choose **YouTube** to watch with your browser profile, leave comments or save a video. VisorTube remembers the player you select.
+
+## Use your YouTube account
+
+Select **Sign in** to open Google in your browser. Use **Switch account** to choose a different account or channel. Personal views open on the official YouTube site. Chromium-based browsers can display them in a dedicated window.
+
+- Open **Subscriptions**, **Playlists**, **Watch later**, **Liked videos** and **History** from the library.
+- Select **My channel** to open the **You** tab, then **View channel** to see your public page.
+- Use the menu for subscription management, uploads, YouTube Studio, live streams, Music, notifications and privacy settings.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
 | --- | --- |
-| Ctrl+L | Seleccionar el texto de búsqueda |
-| Intro | Buscar o abrir el vídeo seleccionado |
-| Flecha abajo | Pasar del buscador a los resultados |
-| Ctrl+Intro | Abrir la consulta o el resultado enfocado en YouTube |
-| Ctrl+1 / Ctrl+2 | Elegir mpv o YouTube |
-| Ctrl+S / Ctrl+M / Ctrl+H | Abrir suscripciones, perfil o historial |
-| Alt+Inicio | Volver a la portada |
-| Esc | Cancelar la búsqueda |
-| Ctrl+Q | Cerrar VisorTube |
+| Ctrl+L | Select the search field |
+| Enter | Search or play the selected video |
+| Down | Move from the search field to the first result |
+| Ctrl+Enter | Open the current search or selected video on YouTube |
+| Ctrl+1 / Ctrl+2 | Choose mpv or YouTube |
+| Ctrl+S / Ctrl+M / Ctrl+H | Open subscriptions, your profile or history |
+| Alt+Home | Return to the library |
+| Esc | Cancel the current search |
+| Ctrl+Q | Quit VisorTube |
 
-## Instalación
+## Install on Linux
 
-Se necesita Linux de 64 bits, un escritorio Wayland o X11, GTK 4.8 o posterior y libsoup 3. Para las funciones de cuenta instala un navegador. Para las búsquedas y la reproducción local instala mpv y una versión reciente de [yt-dlp](https://github.com/yt-dlp/yt-dlp). Para YouTube, usa también un motor JavaScript compatible con yt-dlp, como Deno.
+You need GTK 4.8 or later, libsoup 3 and a graphical session. Use a browser for account features. For public search and local playback, install a recent [yt-dlp](https://github.com/yt-dlp/yt-dlp), a supported JavaScript runtime such as Deno, and [mpv](https://mpv.io).
 
-En Arch Linux o CachyOS puedes instalar las dependencias con Pacman.
+On Arch Linux or CachyOS, run the following command.
 
 ```sh
 sudo pacman -S --needed gtk4 libsoup3 mpv yt-dlp deno
 ```
 
-### Usar el binario de Linux x86-64
-
-Descarga `visortube-linux-x86_64.tar.gz` y `SHA256SUMS` en la misma carpeta desde [Releases](https://github.com/sephirothteo/VisorTube/releases/latest). En Linux ARM64 sustituye `x86_64` por `arm64` en estos pasos.
+Download the archive for your CPU and `SHA256SUMS` from [Releases](https://github.com/sephirothteo/VisorTube/releases/latest). Open a terminal in the download folder. For ARM64, change `x86_64` to `arm64`.
 
 ```sh
+archive=visortube-linux-x86_64
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf visortube-linux-x86_64.tar.gz
-cd visortube-linux-x86_64
+tar -xzf "$archive.tar.gz"
+cd "$archive"
 install -Dm755 visortube "$HOME/.local/bin/visortube"
 install -Dm644 data/visortube.desktop "$HOME/.local/share/applications/visortube.desktop"
 install -Dm644 data/visortube.svg "$HOME/.local/share/icons/hicolor/scalable/apps/visortube.svg"
 ```
 
-La sesión de escritorio debe incluir `~/.local/bin` en `PATH`. Abre **VisorTube** desde el menú de aplicaciones o ejecuta `~/.local/bin/visortube`.
+Make sure your desktop session includes `~/.local/bin` in `PATH`. Start VisorTube from the application menu or run `~/.local/bin/visortube`.
 
-### Compilar desde el código fuente
+## Build from source
 
-Usa [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang, Python 3, Make y los archivos de desarrollo de GTK 4 y libsoup 3. En Debian o Ubuntu los paquetes de desarrollo se llaman `libgtk-4-dev` y `libsoup-3.0-dev`.
+Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang, Python 3, Make and the development files for GTK 4 and libsoup 3. On Ubuntu and Debian, use `libgtk-4-dev` and `libsoup-3.0-dev`.
 
 ```sh
 git clone https://github.com/sephirothteo/VisorTube.git
@@ -62,37 +72,30 @@ make
 make install
 ```
 
-Puedes indicar la ruta del compilador con `make BLOOD=/ruta/al/compilador/blood`. El destino predeterminado es `~/.local`. El Makefile admite `PREFIX` y `DESTDIR`. Para retirar los tres archivos instalados, ejecuta `make uninstall` desde el código fuente con el mismo prefijo.
+Use `make BLOOD=/path/to/blood` to select the compiler. The default installation prefix is `~/.local`. The Makefile accepts `PREFIX` and `DESTDIR`. Run `make uninstall` with the same prefix to remove the installed files.
 
-## Privacidad y límites
-
-La sesión de Google pertenece al navegador. VisorTube no lee contraseñas ni cookies y no copia datos de tu cuenta. Los accesos personales abren el sitio oficial. En navegadores compatibles con Chromium se usa una ventana de aplicación. El inicio de sesión y el cambio de cuenta muestran la barra de direcciones. El historial y los permisos de YouTube se gestionan allí.
-
-Las consultas públicas usan yt-dlp. Las miniaturas se solicitan a `i.ytimg.com`. VisorTube no guarda el historial de búsqueda ni de reproducción. Guarda solo la elección del reproductor en `visortube/player.ini` dentro de la carpeta de configuración del usuario. Los vídeos que requieren una cuenta pueden fallar en mpv. Pulsa **Ver en YouTube** para abrirlos en el navegador.
+## Command line
 
 ```sh
-visortube "astronomía para principiantes"
+visortube "night photography"
 visortube --open subscriptions
 visortube --open studio
 VISORTUBE_BROWSER=firefox visortube
 VISORTUBE_THUMBNAILS=0 visortube
 VISORTUBE_LANG=en visortube
+visortube --help
 ```
 
-## Pruebas
+## Privacy
 
-`make check` comprueba el código y el lanzador de escritorio. `make test` ejecuta las pruebas en la máquina virtual de Blood y en código nativo. `make test-ui` abre un escritorio aislado con Xvfb y comprueba búsquedas, cancelación, manejo de errores y reproducción simulada. También verifica el cambio de reproductor entre sesiones y los accesos de cuenta con un navegador simulado. Las pruebas usan datos locales y no contactan con YouTube.
+Your browser handles the Google sign-in and stores the session. VisorTube never imports cookies or passwords. It saves the player choice in `visortube/player.ini` in the user configuration directory. It does not keep a local search or playback history.
 
-El entorno de pruebas necesita `desktop-file-utils`, Bash, D-Bus, Xvfb, xauth y xdotool. El [flujo de integración continua](.github/workflows/linux.yml) muestra cómo reproducirlo en Ubuntu.
+Public searches and channel or playlist requests use yt-dlp. Thumbnails come from `i.ytimg.com`. The local player receives a canonical video URL. Videos that require a signed-in account may fail in mpv. Use **Watch on YouTube** to open those in your browser. YouTube and browser history settings apply there.
 
-## English
+## Tests
 
-VisorTube is a desktop app built with Blood and GTK 4. Search public videos, browse channels and playlists, and play results with mpv or YouTube. Sign in and switch accounts through your browser. The library buttons open your real subscriptions, history, Watch Later, liked videos and channel on YouTube. **My channel** opens the You tab. Select **View channel** there.
+`make check` runs the compiler checks, linter and desktop entry validation. `make test` runs the suite in the Blood VM and as native code. `make test-ui` checks search, cancellation, account links, keyboard controls and player selection across restarts. It uses an isolated X server and local substitutes for the browser, yt-dlp and mpv.
 
-The browser manages your Google session. VisorTube never imports cookies or passwords. It saves only the player choice. Public searches use yt-dlp. Thumbnails come from `i.ytimg.com` unless you set `VISORTUBE_THUMBNAILS=0`.
+The UI tests require Bash, D-Bus, Xvfb, xauth, xdotool and desktop-file-utils. See [the Linux workflow](.github/workflows/linux.yml) for the full setup.
 
-[Download the latest release](https://github.com/sephirothteo/VisorTube/releases/latest). Linux builds require GTK 4.8+, libsoup 3, a browser for account features, and a recent yt-dlp with a supported JavaScript runtime and mpv for native search and playback. To build from source, install Blood 0.0.28, Clang, Python 3, Make and the GTK 4 and libsoup 3 development packages. Run `make && make install` and ensure `~/.local/bin` is on your desktop session’s `PATH`. Run `make uninstall` to remove it.
-
-Use `VISORTUBE_LANG=en` or `VISORTUBE_LANG=es` to override the UI language. Run `visortube --help` for keyboard shortcuts and account actions.
-
-[MIT](LICENSE)
+[MIT license](LICENSE)
