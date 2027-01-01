@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#141210">
+  <meta name="description" content="Find a video, channel or playlist. Watch in VisorTube or open YouTube with your account.">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://www.youtube-nocookie.com https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://oauth2.googleapis.com/revoke https://www.googleapis.com/youtube/v3/; object-src 'none'; base-uri 'none'; form-action https://www.youtube.com">
+  <meta name="google-client-id" content="">
+  <title>VisorTube</title>
+  <link rel="icon" type="image/svg+xml" href="./visortube.svg">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./app.css">
+  <link rel="preload" href="./cover.jpg" as="image">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="profile" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4.5 21v-2a7.5 5.5 0 0 1 15 0v2Z"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="15" rx="3"/><path d="M6 2.5h12M10 10l5.5 3.5L10 17Z"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M2 5h18M2 11h10M2 17h8m6-5 6 4-6 4Z"/></symbol>
+    <symbol id="later" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3.8 13a5.9 5.9 0 0 1 8.2-8.5A5.9 5.9 0 0 1 20.2 13Z"/></symbol>
+    <symbol id="history" viewBox="0 0 24 24"><path d="M2 4v6h6M2 10a9.5 9.5 0 1 1 2 8M12 7v5l-3 3"/></symbol>
+    <symbol id="shorts" viewBox="0 0 24 24"><path d="M10 2 5 13h6l-1 9L20 9h-7l2-7Z"/></symbol>
+    <symbol id="studio" viewBox="0 0 24 24"><rect x="2" y="5" width="13.5" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4Z"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19"/></symbol>
+    <symbol id="arrow-back" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></symbol>
+  </svg>
+  <header class="wrap">
+    <a class="brand" href="./" aria-label="VisorTube"><img alt="" src="./visortube.svg" width="44" height="44">Visor<span>Tube</span></a>
+    <nav aria-label="YouTube">
+      <a class="plain home-link" href="https://www.youtube.com/" rel="noopener" target="_blank">YouTube<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      <button class="signin" id="connect" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#profile"/></svg><span data-es="Conectar">Connect</span></button>
+      <details id="more">
+        <summary aria-label="Menu" data-label-es="Menú"><svg aria-hidden="true"><use href="#menu"/></svg></summary>
+        <div class="flyout">
+          <a href="https://www.youtube.com/" rel="noopener" target="_blank">YouTube</a>
+          <button id="switch" hidden data-es="Cambiar cuenta en VisorTube">Switch VisorTube account</button>
+          <button id="signout" hidden data-es="Cerrar sesión en VisorTube">Sign out of VisorTube</button>
+          <button id="revoke" hidden data-es="Retirar el acceso de Google">Revoke Google access</button>
+          <a href="https://www.youtube.com/channel_switcher" rel="noopener" target="_blank" data-es="Cambiar cuenta en YouTube ↗">Switch YouTube account ↗</a>
+          <a href="https://www.youtube.com/feed/channels" rel="noopener" target="_blank" data-es="Gestionar suscripciones">Manage subscriptions</a>
+          <a data-view="channel" href="https://www.youtube.com/my_videos" rel="noopener" target="_blank" data-es="Mis vídeos">My videos</a>
+          <a href="https://www.youtube.com/upload" rel="noopener" target="_blank" data-es="Subir vídeo">Upload video</a>
+          <a href="https://www.youtube.com/live" rel="noopener" target="_blank" data-es="En directo">Live streams</a>
+          <a href="https://music.youtube.com/" rel="noopener" target="_blank">YouTube Music</a>
+          <a href="https://www.youtube.com/account_notifications" rel="noopener" target="_blank" data-es="Notificaciones">Notifications</a>
+          <a href="https://www.youtube.com/account_privacy" rel="noopener" target="_blank" data-es="Privacidad">Privacy</a>
+          <a href="https://www.youtube.com/account" rel="noopener" target="_blank" data-es="Ajustes de YouTube">YouTube settings</a>
+          <hr>
+          <button type="button" class="language" data-es="English">Español</button>
+          <button type="button" class="install" data-es="Instalar VisorTube">Install VisorTube</button>
+          <a href="./privacy.html" target="_blank" rel="noopener" data-es="Privacidad de VisorTube">VisorTube privacy</a>
+          <a href="https://github.com/sephirothteo/VisorTube" rel="noopener" target="_blank">GitHub</a>
+        </div>
+      </details>
+    </nav>
+  </header>
+  <main class="wrap">
+    <section class="banner">
+      <h1><span data-es="¿Qué vemos">What’s</span> <em data-es="hoy?">on?</em></h1>
+      <form method="get" action="https://www.youtube.com/results" target="_blank" rel="noopener" role="search">
+        <label class="field"><svg aria-hidden="true"><use href="#search"/></svg>
+          <input type="search" name="search_query" maxlength="1024" autocomplete="off" spellcheck="false" required aria-label="Search YouTube or paste a link" data-label-es="Buscar en YouTube o pegar un enlace" placeholder="Search or paste a link" enterkeyhint="search">
+        </label>
+        <button class="primary" data-es="Buscar">Search</button>
+      </form>
+    </section>
+    <p id="message" role="status" hidden></p>
+    <section id="watch" hidden>
+      <div class="watch-nav">
+        <button class="plain" id="back"><svg aria-hidden="true"><use href="#arrow-back"/></svg><span data-es="Volver">Back</span></button>
+        <button class="plain" id="copy" data-es="Copiar enlace">Copy link</button>
+        <a id="open" class="plain" href="https://www.youtube.com/" target="_blank" rel="noopener"><span data-es="Ver en YouTube">Watch on YouTube</span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+      <div id="player"></div>
+    </section>
+    <section class="library" aria-labelledby="library-title">
+      <div class="section-title">
+        <h2 id="library-title" data-es="Mi biblioteca">My library</h2>
+        <a class="plain" id="youtube-library" href="https://www.youtube.com/feed/you" target="_blank" rel="noopener">YouTube<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        <button id="back-library" class="plain" hidden><svg aria-hidden="true"><use href="#arrow-back"/></svg><span data-es="Biblioteca">Library</span></button>
+      </div>
+      <div class="grid">
+        <a data-view="subscriptions" href="https://www.youtube.com/feed/subscriptions" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#screen"/></svg><span data-es="Suscripciones">Subscriptions</span></a>
+        <a data-view="channel" href="https://www.youtube.com/feed/you" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#profile"/></svg><span data-es="Mi canal">My channel</span></a>
+        <a data-view="playlists" href="https://www.youtube.com/feed/playlists" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#list"/></svg><span data-es="Listas">Playlists</span></a>
+        <a href="https://www.youtube.com/playlist?list=WL" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#later"/></svg><span data-es="Ver más tarde">Watch later</span></a>
+        <a data-view="liked" href="https://www.youtube.com/playlist?list=LL" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#heart"/></svg><span data-es="Me gusta">Liked videos</span></a>
+        <a href="https://www.youtube.com/feed/history" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#history"/></svg><span data-es="Historial">History</span></a>
+        <a href="https://www.youtube.com/shorts/" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#shorts"/></svg><span>Shorts</span></a>
+        <a href="https://studio.youtube.com/" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#studio"/></svg><span>YouTube Studio</span></a>
+      </div>
+      <section id="collection" hidden aria-labelledby="library-title">
+        <div class="pager">
+          <a id="source" class="plain" href="https://www.youtube.com/" target="_blank" rel="noopener"><span data-es="Abrir en YouTube">Open on YouTube</span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          <button class="plain" id="prev" hidden data-es="Anterior">Previous</button>
+          <button class="plain" id="next" hidden data-es="Siguiente">Next</button>
+        </div>
+        <p id="collection-message" role="status"></p>
+        <div id="rows"></div>
+      </section>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <button class="plain install"><svg aria-hidden="true"><use href="#download"/></svg><span data-es="Instalar VisorTube">Install VisorTube</span></button>
+      <a class="plain desktop" href="https://github.com/sephirothteo/VisorTube/releases/latest" rel="noopener" target="_blank" data-es="Descargas">Downloads</a>
+      <a class="plain" href="./privacy.html" target="_blank" rel="noopener" data-es="Privacidad y condiciones">Privacy &amp; terms</a>
+      <div class="modes" role="group" aria-label="Video links" data-label-es="Enlaces de vídeo">
+        <span data-es="Reproducir en">Play in</span>
+        <div><button id="inline" aria-pressed="true">VisorTube</button><button id="external" aria-pressed="false">YouTube</button></div>
+      </div>
+    </div>
+  </footer>
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <form method="dialog"><button class="plain" aria-label="Close" data-label-es="Cerrar"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+    <img src="./visortube.svg" width="48" height="48" alt="">
+    <h2 id="account-title" data-es="Conecta tu cuenta">Connect your account</h2>
+    <p id="account-info"></p>
+    <p id="account-policy"><span data-es="Al continuar aceptas la">By continuing you agree to the</span>
+      <a href="./privacy.html" target="_blank" rel="noopener" data-es="política de privacidad">privacy policy</a>
+      <span data-es="y las">and the</span>
+      <a href="https://www.youtube.com/t/terms" rel="noopener" target="_blank" data-es="condiciones de YouTube">YouTube Terms of Service</a>.</p>
+    <p id="auth-status" role="status"></p>
+    <button class="primary" id="authorize" data-es="Continuar con Google">Continue with Google</button>
+    <button class="plain" id="local-signout" hidden data-es="Cerrar sesión en VisorTube">Sign out of VisorTube</button>
+    <button class="plain" id="disconnect" hidden data-es="Retirar el acceso de Google">Revoke Google access</button>
+    <a class="plain" id="permissions" href="https://myaccount.google.com/permissions" target="_blank" rel="noopener" hidden data-es="Gestionar permisos en Google ↗">Manage Google permissions ↗</a>
+  </dialog>
+  <dialog id="player-dialog" aria-labelledby="player-title">
+    <form method="dialog"><button class="plain" aria-label="Close" data-label-es="Cerrar"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+    <h2 id="player-title" data-es="Reproductor de YouTube">YouTube player</h2>
+    <p data-es="YouTube recibirá la solicitud y puede usar cookies y mostrar anuncios. Puedes cambiar de reproductor al pie de la página.">YouTube will receive the request and may use cookies and show ads. You can change players at the bottom of the page.</p>
+    <p><span data-es="Al continuar aceptas la">By continuing you agree to the</span>
+      <a href="./privacy.html" target="_blank" rel="noopener" data-es="política de privacidad">privacy policy</a>
+      <span data-es="y las">and the</span>
+      <a href="https://www.youtube.com/t/terms" rel="noopener" target="_blank" data-es="condiciones de YouTube">YouTube Terms of Service</a>.</p>
+    <button class="primary" id="allow-player" data-es="Aceptar y continuar">Agree and continue</button>
+    <a class="plain" id="skip-player" href="https://www.youtube.com/" target="_blank" rel="noopener" data-es="Abrir en YouTube ↗">Open on YouTube ↗</a>
+  </dialog>
+  <dialog id="install-guide" aria-labelledby="install-title">
+    <form method="dialog"><button class="plain" aria-label="Close" data-label-es="Cerrar"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+    <img src="./visortube.svg" width="48" height="48" alt="">
+    <h2 id="install-title" data-es="Instalar VisorTube">Install VisorTube</h2>
+    <p data-es="En iPhone o iPad, abre esta web en Safari, pulsa Compartir y elige Añadir a pantalla de inicio.">On iPhone or iPad, open this page in Safari, tap Share and choose Add to Home Screen.</p>
+    <p data-es="En Android y ordenadores, busca Instalar aplicación o Añadir a pantalla de inicio en el menú del navegador. Si tu navegador no ofrece la instalación, usa la web directamente.">On Android and desktop, look for Install app or Add to Home Screen in your browser menu. If your browser does not offer installation, use the website directly.</p>
+  </dialog>
+</body>
+</html>
