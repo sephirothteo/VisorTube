@@ -16,8 +16,8 @@ StartupNotify=false
 Actions=SignIn;Subscriptions;Channel;Later;Studio;
 
 [Desktop Action SignIn]
-Name=Sign in to YouTube
-Name[es]=Iniciar sesión en YouTube
+Name=Connect a YouTube account
+Name[es]=Conectar una cuenta de YouTube
 Exec=visortube --open login
 
 [Desktop Action Subscriptions]

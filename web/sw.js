@@ -6,7 +6,7 @@ const home = new URL("index.html", self.registration.scope).href;
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(name).then(cache => cache.addAll(
     files.map(file => new Request(file, { cache: "reload" }))
-  )));
+  )).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {

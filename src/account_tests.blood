@@ -1,0 +1,87 @@
+namespace visortube
+
+test "S256 matches RFC 7636 appendix B" {
+    assert challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+}
+
+test "desktop OAuth uses an ephemeral loopback callback and one read-only scope" {
+    let code = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    let state = challenge(code)
+    let id = "101-fixture.apps.googleusercontent.com"
+    let auth = authorization(id, 49152, state, code)
+    assert auth.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")
+    assert auth.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2F")
+    assert auth.contains("code_challenge_method=S256")
+    assert !auth.contains("client_secret") && !auth.contains(code)
+    assert auth.contains("scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fyoutube.readonly&")
+    assert auth.contains("access_type=online") && auth.contains("prompt=select_account")
+    assert authorization(id, 0, state, code).is_empty()
+    assert authorization(id, 65536, state, code).is_empty()
+    assert authorization(id, 5000, code, code).is_empty()
+    assert authorization("bad", 49152, state, code).is_empty()
+    assert authorization(id, 49152, "short", code).is_empty()
+    let form = exchange_body(DesktopClient { id, secret: "" }, 49152, "a/b+A&=", code)
+    assert form.contains("code=a%2Fb%2BA%26%3D&")
+    assert !form.contains("client_secret")
+}
+
+test "use only a desktop client file and keep its endpoints fixed" {
+    let file = r#"{"installed":{"client_id":"101-demo.apps.googleusercontent.com","client_secret":"demo+&=","token_uri":"https://example.org"}}"#
+    let client = (desktop_client(file) ?? .None) ?? DesktopClient { id: "", secret: "" }
+    assert client.id == "101-demo.apps.googleusercontent.com"
+    let proof = challenge("demo")
+    assert exchange_body(client, 12345, "demo", proof).ends_with("client_secret=demo%2B%26%3D")
+    for value in ["a.apps.googleusercontent.com", "10&key=b.apps.googleusercontent.com", "123-a.apps.googleusercontent.com.invalid", "", "a-a.apps.googleusercontent.com"] {
+        assert !valid_client(value)
+    }
+    assert (desktop_client(r#"{"web":{"client_id":"101-demo.apps.googleusercontent.com"}}"#) ?? .None) is .None
+}
+
+test "read only a temporary bearer grant for the requested YouTube scope" {
+    let data = r#"{"token_type":"Bearer","access_token":"sample","expires_in":3600,"scope":"https://www.googleapis.com/auth/youtube.readonly"}"#
+    let grant = (read_grant(data) ?? .None) ?? Grant { token: "", lifetime: 0 }
+    assert grant.token == "sample" && grant.lifetime == 3600
+    for invalid in [data.replace("Bearer", "Other"), data.replace("3600", "0"),
+        data.replace("3600", "86401"), data.replace("sample", "a\\nb"), data.replace("sample", ""),
+        data.replace("youtube.readonly", "youtube"), data.replace("youtube.readonly", "youtube.readonly email"),
+        "{}", "[]", "not-json"] {
+        assert (read_grant(invalid) ?? .None) is .None
+    }
+}
+
+test "account routes cannot change the API origin or add query arguments" {
+    let subs = api_url("subscriptions", "", "next+/&mine=false")
+    assert subs.starts_with("https://www.googleapis.com/youtube/v3/subscriptions?")
+    assert subs.contains("&mine=true&") && subs.ends_with("&pageToken=next%2B%2F%26mine%3Dfalse")
+    assert api_url("channel", "", "").ends_with("&mine=true")
+    assert api_url("playlist", "PL12345678&extra", "").is_empty()
+    assert api_url("playlist", "WL", "").is_empty()
+    assert api_url("creator", "UC1234567890123456789012", "").ends_with("&id=UC1234567890123456789012")
+    assert api_url("creator", "@Luz", "").ends_with("&forHandle=%40Luz")
+    assert api_url("creator", "https://example.org", "").is_empty()
+    assert api_url("liked", "", "").contains("&myRating=like&")
+    assert api_url("search", "x & y", "").contains("q=x%20%26%20y&")
+    assert api_url("https://example.org", "", "").is_empty()
+}
+
+fn fixture_page(view: str, data: str) -> LibraryPage {
+    (api_page(view, data) ?? .None) ?? LibraryPage { rows: [], prev: "", next: "" }
+}
+
+test "extract personal videos, a channel's uploads and subscription IDs without mixed records" {
+    let mine = fixture_page("channel", r#"{"items":[{"id":"UC1234567890123456789012","snippet":{"title":"Música","customUrl":"@Luz"},"contentDetails":{"relatedPlaylists":{"uploads":"UU1234567890123456789012"}}}]}"#)
+    assert mine.rows.len() == 1
+    assert mine.rows[0].uploads == "UU1234567890123456789012" && mine.rows[0].subtitle == "@Luz"
+    let subs = fixture_page("subscriptions", r#"{"items":[null,{"snippet":{"resourceId":{"channelId":"UC1234567890123456789012"},"title":"Art & music"}},{"snippet":{"title":"Other","resourceId":{"channelId":"https://example.org/"}}}],"nextPageToken":"a+"}"#)
+    assert subs.rows.len() == 1 && subs.next == "a+"
+    assert subs.rows[0].action == "creator" && subs.rows[0].title == "Art & music"
+    let lists = fixture_page("playlists", r#"{"items":[{"id":"PL1234567890","snippet":{"title":"A"},"contentDetails":{"itemCount":32}}]}"#)
+    assert lists.rows.len() == 1 && lists.rows[0].subtitle == "32"
+    let videos = fixture_page("playlist", r#"{"prevPageToken":"prev","items":[{"snippet":{"title":"A","videoOwnerChannelTitle":"Luz","resourceId":{"videoId":"abcdefghijk"}}}]}"#)
+    assert videos.rows.len() == 1 && videos.rows[0].id == "abcdefghijk" && videos.prev == "prev"
+    assert videos.rows[0].action == "watch" && videos.rows[0].subtitle == "Luz"
+    assert fixture_page("search", r#"{"items":[{"id":{"videoId":"aAB_cd42203"},"snippet":{"title":"A"}}]}"#).rows.len() == 1
+    assert fixture_page("liked", r#"{"items":[{"id":"ABCDEFGHIJK","snippet":{"title":"A"}}]}"#).rows.len() == 1
+    assert fixture_page("liked", r#"{"items":[{"id":"ABCDEFGHIJK","snippet":{"title":"A"}}]}123"#).rows.is_empty()
+    assert (api_error(r#"{"error":{"errors":[{"reason":"quotaExceeded"}]}}"#) ?? "") == "quotaExceeded"
+}

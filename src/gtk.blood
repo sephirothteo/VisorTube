@@ -97,6 +97,9 @@ extern service G {
     fn display() -> u64 = "gdk_display_get_default"
     fn apply(display: u64, provider: u64, priority: u32) = "gtk_style_context_add_provider_for_display"
 
+    @c_symbol("g_object_unref")
+    fn unref_fn() -> std.ffi.CFn<fn(u64)>
+    fn own(obj: u64, key: std.ffi.CStr, value: u64, drop: u64) = "g_object_set_data_full"
     fn save_text(obj: u64, key: std.ffi.CStr, value: std.ffi.CStr, drop: u64) = "g_object_set_data_full"
     fn dup_text(text: std.ffi.CStr) -> std.ffi.CStr = "g_strdup"
     fn read_text(obj: u64, key: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_object_get_data"
@@ -160,6 +163,46 @@ extern service G {
     fn send(session: u64, msg: u64, priority: i32, cancel: u64, callback: u64, data: u64) = "soup_session_send_and_read_async"
     fn receive(session: u64, result: u64, err: u64) -> u64 = "soup_session_send_and_read_finish"
     fn texture(data: u64, err: u64) -> u64 = "gdk_texture_new_from_bytes"
+
+    fn entropy(@ptr mut buffer: [u8], size: u64) -> i32 = "getentropy"
+    fn file(path: std.ffi.CStr) -> u64 = "g_file_new_for_path"
+    fn file_bytes(file: u64, cancel: u64, tag: u64, err: u64) -> u64 = "g_file_load_bytes"
+    fn max_chars(label: u64, count: i32) = "gtk_label_set_max_width_chars"
+    fn button_allowed(widget: u64, allowed: i32) = "gtk_widget_set_sensitive"
+    fn server_type() -> u64 = "soup_server_get_type"
+    fn object(typ: u64, n: u32, names: u64, values: u64) -> u64 = "g_object_new_with_properties"
+    fn listen(server: u64, port: u32, flags: i32, err: u64) -> i32 = "soup_server_listen_local"
+    fn origins(server: u64) -> u64 = "soup_server_get_uris"
+    fn nth(nodes: u64, n: u32) -> u64 = "g_slist_nth_data"
+    fn drop_uris(nodes: u64, drop: u64) = "g_slist_free_full"
+    @c_symbol("g_uri_unref")
+    fn uri_drop_fn() -> std.ffi.CFn<fn(u64)>
+    fn port(uri: u64) -> i32 = "g_uri_get_port"
+    fn disconnect(server: u64) = "soup_server_disconnect"
+    fn handler(server: u64, path: std.ffi.CStr, callback: u64, win: u64, drop: u64) = "soup_server_add_handler"
+    fn method(msg: u64) -> std.ffi.CStr = "soup_server_message_get_method"
+    fn incoming(msg: u64) -> u64 = "soup_server_message_get_request_headers"
+    fn outgoing(msg: u64) -> u64 = "soup_server_message_get_response_headers"
+    fn header(headers: u64, key: std.ffi.CStr) -> Option<std.ffi.CStr> = "soup_message_headers_get_one"
+    fn query(map: u64, name: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_hash_table_lookup"
+    fn respond(msg: u64, status: u32, reason: u64) = "soup_server_message_set_status"
+    fn reply(msg: u64, mime: std.ffi.CStr, ownership: i32, text: std.ffi.CStr, size: u64) = "soup_server_message_set_response"
+    fn set_header(headers: u64, name: std.ffi.CStr, value: std.ffi.CStr) = "soup_message_headers_replace"
+    fn request_headers(msg: u64) -> u64 = "soup_message_get_request_headers"
+    fn post_bytes(msg: u64, mime: std.ffi.CStr, bytes: u64) = "soup_message_set_request_body_from_bytes"
+    fn make_bytes(text: std.ffi.CStr, size: u64) -> u64 = "g_bytes_new"
+    fn status(msg: u64) -> u32 = "soup_message_get_status"
+
+    @c_symbol("vt_oauth_return")
+    fn oauth_return_fn() -> std.ffi.CFn<fn(u64, u64, std.ffi.CStr, u64, u64)>
+    @c_symbol("vt_oauth_flushed")
+    fn oauth_flushed_fn() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("vt_oauth_timeout")
+    fn oauth_timeout_fn() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("vt_grant_expired")
+    fn grant_expired_fn() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("vt_account_response")
+    fn account_response_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
 
     @c_symbol("vt_resize")
     fn resize_fn() -> std.ffi.CFn<fn(u64, i32, i32, u64)>

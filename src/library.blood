@@ -2,6 +2,7 @@ namespace visortube
 
 // Home, the account menu and the desktop actions share the same destinations.
 fn command(win: u64, name: str) needs { G } {
+    if signed_action(win, name) { return }
     match name {
         "start" => home(win),
         "previous" => change_page(win, false),
@@ -68,6 +69,10 @@ fn link_button(win: u64, name: str, icon: std.ffi.CStr, title: str, style: std.f
     G.width(text, 1)
     G.append(content, text)
     G.button_child(button, content)
+    if name == "login" {
+        G.max_chars(text, 18)
+        G.put(win, c"login-title", text)
+    }
     G.width(button, 0)
     G.style(button, style)
     bind(win, button, name, title)
@@ -94,7 +99,7 @@ fn menu(win: u64) -> u64 needs { G } {
     G.max_height(scroll, 540)
     let list = column(2)
     item(win, list, "home", c"go-home-symbolic", "Inicio de YouTube", "YouTube home")
-    item(win, list, "switch", c"system-switch-user-symbolic", "Cambiar de cuenta", "Switch account")
+    item(win, list, "switch", c"system-switch-user-symbolic", "Cambiar en YouTube ↗", "Switch on YouTube ↗")
     item(win, list, "channel", c"avatar-default-symbolic", "Mi canal", "My channel")
     item(win, list, "subscriptions", c"folder-videos-symbolic", "Suscripciones", "Subscriptions")
     item(win, list, "channels", c"view-list-symbolic", "Gestionar suscripciones", "Manage subscriptions")
@@ -145,6 +150,9 @@ fn card(win: u64, grid: u64, page: str, icon: std.ffi.CStr, es: str, en: str, co
     G.style(symbol, color)
     G.append(top, symbol)
     let arrow = label("↗", c"external")
+    if account_card(page) {
+        provide { std.mem.Arena } { G.put(win, z("arrow-$page"), arrow) }
+    }
     G.align(arrow, 1.0)
     G.valign(arrow, 1)
     G.width(arrow, 1)
@@ -166,8 +174,13 @@ fn library(win: u64) -> u64 needs { G } {
     let title = label(tr(win, "Mi biblioteca", "My library"), c"lead")
     G.width(title, 1)
     G.append(heading, title)
-    let change = link_button(win, "switch", c"system-switch-user-symbolic", tr(win, "Cambiar cuenta", "Switch account"), c"quiet")
+    G.put(win, c"library-title", title)
+    let change = link_button(win, "switch", c"system-switch-user-symbolic", tr(win, "Cambiar en YouTube ↗", "Switch on YouTube ↗"), c"quiet")
+    G.put(win, c"switch-youtube", change)
     G.append(heading, change)
+    let account = link_button(win, "channel", c"avatar-default-symbolic", tr(win, "Mi canal", "My channel"), c"quiet")
+    G.put(win, c"switch-app", account)
+    G.append(heading, account)
     let grid = G.flow()
     G.flow_min(grid, 2)
     G.flow_max(grid, 4)

@@ -13,23 +13,29 @@ Search YouTube, explore channels and playlists, and choose where to watch. The G
 
 Open the [web app](https://sephirothteo.github.io/VisorTube/) in a modern browser on Windows, macOS, Linux, ChromeOS, Android or iOS. Use **Install VisorTube** where supported. On an iPhone or iPad, open the site in Safari and use **Share → Add to Home Screen**. You can also use it in a regular browser tab.
 
-Paste a video or playlist link to use the embedded YouTube player, or choose **YouTube** to open links with your browser profile. Searches, channel links and external library shortcuts open on YouTube. The app interface can load offline after the first visit. Videos and account data need an internet connection.
+Paste a video link to use the embedded YouTube player, or choose **YouTube** to open links with your browser profile. With an account connected, you can search inside VisorTube, open playlists and browse uploads from your subscriptions. Without a connection to Google, searches and library shortcuts open on YouTube. The app interface can load offline after the first visit. Videos and account data need an internet connection.
 
-**Connect** uses Google Identity Services when the site operator has registered a Google web client. Grant read-only access to see your channel, subscriptions, uploads, playlists and liked videos. Each tab keeps its own temporary session. In a deployment without a client ID, use the library links to open these pages on YouTube. See [Privacy and terms](https://sephirothteo.github.io/VisorTube/privacy.html).
+## Connect your YouTube account
+
+**Google access is in testing.** Only accounts listed as testers in the configured Google Cloud project can connect. Everyone can use VisorTube without connecting an account.
+
+1. Select **Connect → Continue with Google**. On Linux, **Ctrl+G** opens the same controls.
+2. Select your test account in the Google window and allow read-only access to YouTube.
+3. Return to VisorTube. Your channel name appears in the header. Open your uploads, subscriptions, playlists or liked videos. Select a subscribed channel to browse its videos.
+
+Each tab or window keeps a separate temporary session. Choose your channel name to switch accounts, sign out locally or revoke access across devices. Closing the window or letting the session expire clears that session. Signing in to YouTube in your browser alone does not grant VisorTube access.
+
+Watch Later, history, uploads to YouTube, comments and subscription management open on the official site. VisorTube cannot publish, like, subscribe or edit your channel. See [Privacy and terms](https://sephirothteo.github.io/VisorTube/privacy.html).
 
 ## Watch a video on Linux
 
-Type a search or paste a YouTube video, channel or playlist link. Browse up to 20 results per page. Each row has a copy button and an option to open the video on YouTube. When channel information is available, the profile button shows more from that channel.
+Type a search or paste a YouTube video, channel or playlist link. While connected, VisorTube uses the YouTube Data API for browsing and opens the official player in your browser. The browser may have a different active YouTube profile.
 
-Choose **mpv** for local playback without an account. Choose **YouTube** to watch with your browser profile, leave comments or save a video. VisorTube remembers the player you select.
+Without a connected account you can choose **mpv** for local playback or **YouTube** for browser playback. VisorTube remembers that choice. Public search shows up to 20 results per page with buttons to copy links, open videos on YouTube and browse channels.
 
-## Use your browser account on Linux
+### Configure a desktop OAuth client
 
-Select **Sign in** to open Google in your browser. Use **Switch account** to choose a different account or channel. Personal views open on the official YouTube site. Chromium-based browsers can display them in a dedicated window.
-
-- Open **Subscriptions**, **Playlists**, **Watch later**, **Liked videos** and **History** from the library.
-- Select **My channel** to open the **You** tab, then **View channel** to see your public page.
-- Use the menu for subscription management, uploads, YouTube Studio, live streams, Music, notifications and privacy settings.
+The Linux app uses [Google's installed app flow](https://developers.google.com/identity/protocols/oauth2/native-app) with PKCE and a temporary loopback address. It requests only `https://www.googleapis.com/auth/youtube.readonly`. A public desktop client ID is included. If Google requires the client secret or you prefer your own project, enable YouTube Data API v3, add your account as a tester and create an OAuth client of type **Desktop app**. Save its downloaded JSON as `$XDG_CONFIG_HOME/visortube/google-desktop.json` (normally `~/.config/visortube/google-desktop.json`). Keep the directory private and set the file permissions to `600`. The app reads the `installed` client ID and secret from that file and uses fixed Google endpoints. Never commit or share the file.
 
 ## Keyboard shortcuts
 
@@ -39,10 +45,11 @@ Select **Sign in** to open Google in your browser. Use **Switch account** to cho
 | Enter | Search or play the selected video |
 | Down | Move from the search field to the first result |
 | Ctrl+Enter | Open the current search or selected video on YouTube |
-| Ctrl+1 / Ctrl+2 | Choose mpv or YouTube |
+| Ctrl+G | Connect, switch accounts or sign out |
+| Ctrl+1 / Ctrl+2 | Choose mpv or YouTube while disconnected |
 | Ctrl+S / Ctrl+M / Ctrl+H | Open subscriptions, your profile or history |
 | Alt+Home | Return to the library |
-| Esc | Cancel the current search |
+| Esc | Cancel a request or return to the library |
 | Ctrl+Q | Quit VisorTube |
 
 ## Install on Linux
@@ -92,6 +99,7 @@ For account access, enable YouTube Data API v3 and register the exact site's ori
 
 ```sh
 visortube "night photography"
+visortube --open login
 visortube --open subscriptions
 visortube --open studio
 VISORTUBE_BROWSER=firefox visortube
@@ -102,13 +110,13 @@ visortube --help
 
 ## Privacy
 
-Your browser handles Google account selection. The web app stores only language, playback preferences, player consent and static files on the device. It keeps temporary Google access in memory. VisorTube never imports cookies or passwords. It saves the player choice in `visortube/player.ini` in the user configuration directory. It does not keep a local search or playback history.
+Your browser handles Google account selection. The web app stores only language, playback preferences, player consent and static files on the device. Both clients keep temporary Google access in memory. VisorTube never imports cookies or passwords. It saves the player choice in `visortube/player.ini` in the user configuration directory. It does not keep a local search or playback history.
 
-Public searches and channel or playlist requests use yt-dlp. Thumbnails come from `i.ytimg.com`. The local player receives a canonical video URL. Videos that require a signed-in account may fail in mpv. Use **Watch on YouTube** to open those in your browser. YouTube and browser history settings apply there.
+Offline account access is unavailable. On Linux, public searches and channel or playlist requests made without a connected account use yt-dlp. Thumbnails come from `i.ytimg.com`. The local player receives a canonical video URL. Videos that require a signed-in account may fail in mpv. Use **Watch on YouTube** to open those in your browser. YouTube and browser history settings apply there.
 
 ## Tests
 
-`make check` runs the compiler checks, linter and desktop entry validation. `make test` runs the suite in the Blood VM and as native code. `make test-ui` checks search, cancellation, account links, keyboard controls and player selection across restarts. It uses an isolated X server and local substitutes for the browser, yt-dlp and mpv.
+`make check` runs the compiler checks, linter and desktop entry validation. `make test` runs the suite in the Blood VM and as native code. `make test-ui` checks search, cancellation, the browser callback, account views, expiry, sign-out, revocation, keyboard controls and player selection across restarts. It uses an isolated X server and local substitutes for Google, YouTube, the browser, yt-dlp and mpv.
 
 The web tests in `make test-browser` use Playwright with Chromium, Firefox and WebKit. They use simulated Google consent and YouTube API responses. No Google account is required.
 

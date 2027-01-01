@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#141210">
   <meta name="description" content="Find a video, channel or playlist. Watch in VisorTube or open YouTube with your account.">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://www.youtube-nocookie.com https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://oauth2.googleapis.com/revoke https://www.googleapis.com/youtube/v3/; object-src 'none'; base-uri 'none'; form-action https://www.youtube.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://i.ytimg.com/vi/; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://www.youtube-nocookie.com https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://oauth2.googleapis.com/revoke https://www.googleapis.com/youtube/v3/; object-src 'none'; base-uri 'none'; form-action https://www.youtube.com">
   <meta name="google-client-id" content="__WEB_CLIENT_ID__">
   <title>VisorTube</title>
   <link rel="icon" type="image/svg+xml" href="./visortube.svg">
@@ -47,7 +47,7 @@
           <button id="revoke" hidden data-es="Retirar el acceso de Google">Revoke Google access</button>
           <a href="{{switch}}" rel="noopener" target="_blank" data-es="Cambiar cuenta en YouTube ↗">Switch YouTube account ↗</a>
           <a href="{{channels}}" rel="noopener" target="_blank" data-es="Gestionar suscripciones">Manage subscriptions</a>
-          <a data-view="channel" href="{{videos}}" rel="noopener" target="_blank" data-es="Mis vídeos">My videos</a>
+          <a data-view="uploads" href="{{videos}}" rel="noopener" target="_blank" data-es="Mis vídeos">My videos</a>
           <a href="{{upload}}" rel="noopener" target="_blank" data-es="Subir vídeo">Upload video</a>
           <a href="{{live}}" rel="noopener" target="_blank" data-es="En directo">Live streams</a>
           <a href="{{music}}" rel="noopener" target="_blank">YouTube Music</a>
@@ -74,6 +74,10 @@
       </form>
     </section>
     <p id="message" role="status" hidden></p>
+    <div id="updated" role="status" hidden>
+      <span data-es="Hay una nueva versión de VisorTube. Recargar cierra la sesión de esta pestaña.">An update is available. Reloading ends this tab’s session.</span>
+      <button class="plain" id="reload" data-es="Recargar">Reload</button>
+    </div>
     <section id="watch" hidden>
       <div class="watch-nav">
         <button class="plain" id="back"><svg aria-hidden="true"><use href="#arrow-back"/></svg><span data-es="Volver">Back</span></button>

@@ -67,6 +67,8 @@ input { outline: 0; border: 0; background: none; min-width: 0; width: 100%; colo
 input::placeholder { opacity: 1; color: #cbbdb2 }
 .primary { padding: 10px 24px; border-radius: 13px; background: var(--orange); font-weight: 750; color: #251109 }
 .primary:hover { background: #ff8a55 }
+#updated { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 18px; margin-top: 16px; background: #38241a; border-radius: 12px; font-size: .92rem }
+#reload { color: #ffad87 }
 #message { margin: 13px 0 0; color: #ffad87 }
 .section-title { margin: 28px 0 15px; gap: 6px }
 h2 { font-size: 1.54rem; font-weight: 780; letter-spacing: -.035em }
@@ -200,3 +202,8 @@ dialog p a, .policy a { text-decoration: underline; text-underline-offset: .15em
 .policy h1 { font-size: 2rem; max-width: none }
 .policy h2 { margin-top: 32px }
 @media (max-width: 740px) { .pager { gap: 9px } .pager .plain { font-size: .82rem } }
+.browsing .banner { background: none; padding: 0; min-height: 0; overflow: visible }
+.browsing .banner h1 { display: none }
+.browsing [role=search] { margin: 0; width: 100% }
+.record img { width: clamp(80px, 26%, 160px); aspect-ratio: 16 / 9; object-fit: cover; border-radius: 9px; background: #3a2820 }
+.record span { min-width: 0 }

@@ -1,0 +1,136 @@
+namespace visortube
+
+// The signed-in interface only accepts official API records. In particular,
+// none of these records are parsed as yt-dlp output or handed to mpv.
+const API_ROOT: str = "https://www.googleapis.com/youtube/v3/"
+const YOUTUBE_READ: str = "https://www.googleapis.com/auth/youtube.readonly"
+
+struct LibraryItem {
+    action: str
+    id: str
+    title: str
+    subtitle: str
+    uploads: str
+}
+
+struct LibraryPage {
+    rows: Vec<LibraryItem>
+    prev: str
+    next: str
+}
+
+fn escaped(value: str) -> str {
+    let encoded = ""
+    std.url.encode_component(mut encoded, value)
+    encoded
+}
+
+fn list_id(id: str) -> bool {
+    id.len() >= 10 && id.len() <= 80 && media_key(id)
+}
+
+fn api_url(view: str, key: str, page: str) -> str {
+    let channel = "channels?part=snippet,contentDetails&fields=items(id,snippet(title,customUrl),contentDetails(relatedPlaylists(uploads)))"
+    let endpoint = match view {
+        "channel" => "$channel&mine=true",
+        "creator" => {
+            if valid_channel(key) { "$channel&id=$key" }
+            else if !handle_feed(key).is_empty() {
+                let handle = escaped(key)
+                "$channel&forHandle=$handle"
+            } else { return "" }
+        },
+        "subscriptions" => "subscriptions?part=snippet&mine=true&order=alphabetical&fields=items(snippet(title,resourceId(channelId)))",
+        "playlists" => "playlists?part=snippet,contentDetails&mine=true&fields=items(id,snippet(title),contentDetails(itemCount))",
+        "liked" => "videos?part=snippet&myRating=like&fields=items(id,snippet(title,channelTitle))",
+        "playlist" => {
+            if !list_id(key) { return "" }
+            "playlistItems?part=snippet&playlistId=$key&fields=items(snippet(title,videoOwnerChannelTitle,resourceId(videoId)))"
+        },
+        "search" => {
+            if key.is_empty() || key.len() > 1024 { return "" }
+            let query = escaped(key)
+            "search?part=snippet&type=video&q=$query&fields=items(id(videoId),snippet(title,channelTitle))"
+        },
+        _ => return "",
+    }
+    let url = "$API_ROOT$endpoint"
+    if view == "channel" || view == "creator" { return url }
+    url.push(",nextPageToken,prevPageToken&maxResults=50")
+    if !page.is_empty() {
+        if page.len() > 2048 { return "" }
+        url.push("&pageToken=")
+        std.url.encode_component(mut url, page)
+    }
+    url
+}
+
+fn api_record(view: str, obj: std.json.Cursor) -> Option<LibraryItem> fails { std.json.Bad } {
+    let snippet = obj.field("snippet")?
+    let title = label_value(snippet, "title")
+    if title.is_empty() { return .None }
+    if view == "channel" || view == "creator" {
+        let id = field_text(obj, "id")?
+        if !valid_channel(id) { return .None }
+        let uploads = upload_id(obj) ?? ""
+        return .Some(LibraryItem {
+            action: "profile", id, title,
+            subtitle: label_value(snippet, "customUrl"),
+            uploads: if list_id(uploads) { move uploads } else { "" },
+        })
+    }
+    if view == "subscriptions" {
+        let id = field_text(snippet.field("resourceId")?, "channelId")?
+        if !valid_channel(id) { return .None }
+        return .Some(LibraryItem { action: "creator", id, title, subtitle: "", uploads: "" })
+    }
+    if view == "playlists" {
+        let id = field_text(obj, "id")?
+        if !list_id(id) { return .None }
+        let count = playlist_count(obj) ?? ""
+        return .Some(LibraryItem { action: "playlist", id, title, subtitle: count, uploads: "" })
+    }
+    let id = match view {
+        "liked" => field_text(obj, "id")?,
+        "playlist" => field_text(snippet.field("resourceId")?, "videoId")?,
+        "search" => field_text(obj.field("id")?, "videoId")?,
+        _ => return .None,
+    }
+    if !valid_id(id) { return .None }
+    let field = if view == "playlist" { "videoOwnerChannelTitle" } else { "channelTitle" }
+    .Some(LibraryItem { action: "watch", id, title, subtitle: label_value(snippet, field), uploads: "" })
+}
+
+fn upload_id(obj: std.json.Cursor) -> str fails { std.json.Bad } {
+    field_text(obj.field("contentDetails")?.field("relatedPlaylists")?, "uploads")?
+}
+
+fn playlist_count(obj: std.json.Cursor) -> str fails { std.json.Bad } {
+    let count = obj.field("contentDetails")?.field("itemCount")?.as_u64()?
+    "$count"
+}
+
+fn cursor_key(obj: std.json.Cursor, name: str) -> str {
+    let value = field_text(obj, name) ?? ""
+    if value.len() > 2048 || value.contains("\u{0}") { return "" }
+    value
+}
+
+fn api_page(view: str, body: str) -> Option<LibraryPage> fails { std.json.Bad } {
+    if body.is_empty() || body.len() > 2097152 || !complete_object(body)? { return .None }
+    let obj = std.json.Cursor.new(body)
+    let arr = obj.field("items")?
+    let rows = Vec.new<LibraryItem>()
+    while arr.next_elem()? is .Some(elem) {
+        if (api_record(view, elem) ?? .None) is .Some(row) {
+            rows.push(move row)
+            if rows.len() == 50 { break }
+        }
+    }
+    .Some(LibraryPage { rows: move rows, prev: cursor_key(obj, "prevPageToken"), next: cursor_key(obj, "nextPageToken") })
+}
+
+fn api_error(body: str) -> str fails { std.json.Bad } {
+    let errors = std.json.Cursor.new(body).field("error")?.field("errors")?
+    field_text(errors.index(0)?, "reason")?
+}

@@ -78,6 +78,16 @@ fn apply_theme() needs { G } {
         .body button.copy { color: #cab7a8; padding: 5px; border-radius: 7px; }
         .body button.copy:hover, .body button.copy:focus-visible { background: #473127; color: #fff5e9; }
         .body .play { color: #ff7942; margin-left: 4px; }
+        .body button.connected { background: #422519; border-color: #9c5432; color: #ffd1b6; }
+        .body .account-panel { margin: 0 30px 26px; padding: 21px 24px; background: #211e1a; border-radius: 17px; }
+        .body .account-panel .explanation { color: #decec1; font-size: 15px; }
+        .body .account-panel .menu-item { color: #ffad86; padding: 7px; }
+        .body .account-panel .menu-item:hover { background: #412f22; }
+        .body .account-panel button.authorize { background: #ff7043; color: #21120a; font-weight: 750; padding: 12px 21px; }
+        .body .account-panel button.authorize:hover { background: #ff9064; }
+        .body .account-panel button.authorize:disabled { background: #58372c; color: #c8af9f; }
+        .body .account-symbol { padding: 14px; background: #39271f; border-radius: 11px; color: #ff9358; }
+        .body.narrow .account-panel { margin: 0 18px 17px; padding: 16px; }
         .body .footer { padding: 13px 30px; border-top: 1px solid #322d29; }
         .body .footer label { font-size: 12px; }
         .body.narrow .top { margin: 14px 18px; }

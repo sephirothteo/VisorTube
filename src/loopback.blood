@@ -1,0 +1,207 @@
+namespace visortube
+
+// Never obtain a browser session. Launch the user's regular browser and
+// accept one Google authorization response on a random IPv4 loopback port.
+fn local_client() -> Option<DesktopClient> needs { G } {
+    let dir = player_dir()
+    if !dir.is_empty() {
+        let file = provide { std.mem.Arena } { G.file(z("$dir/google-desktop.json")) }
+        if file != 0 {
+            defer G.unref(file)
+            let bytes = G.file_bytes(file, 0, 0, 0)
+            if bytes != 0 {
+                defer G.bytes_drop(bytes)
+                if G.bytes_size(bytes) > 65536 { return .None }
+                return desktop_client(read_output(bytes)) ?? .None
+            }
+        }
+    }
+    if valid_client(DESKTOP_CLIENT) {
+        return .Some(DesktopClient { id: DESKTOP_CLIENT, secret: "" })
+    }
+    .None
+}
+
+fn nonce() -> str needs { G } {
+    let bytes = [0u8; 32]
+    defer std.mem.volatile_zero(mut bytes)
+    if G.entropy(mut bytes, 32) != 0 { return "" }
+    std.enc.base64_str(bytes, .UrlNoPad)
+}
+
+fn browser_tab(win: u64, url: str) -> bool needs { G } {
+    if !url.starts_with("$AUTHORIZE_ENDPOINT?") && url != POLICY &&
+        url != ACCESS_SETTINGS && url != "https://www.youtube.com/t/terms" { return false }
+    let browser = stored(win, c"browser")
+    if browser == "system" {
+        return provide { std.mem.Arena } { G.open_uri(z(url), 0, 0) != 0 }
+    }
+    if !supports_app(browser) && browser != "firefox" && browser != "firefox-esr" { return false }
+    let p = spawn([browser.clone(), url.clone()], 40)
+    if p == 0 { return false }
+    G.unref(p)
+    true
+}
+
+fn clear_alarm(win: u64, key: std.ffi.CStr) needs { G } {
+    let alarm = G.get(win, key)
+    if alarm != 0 {
+        G.put(win, key, 0)
+        let _removed = G.stop_timer(alarm.to_u32())
+    }
+}
+
+fn stop_listener(win: u64) needs { G } {
+    clear_alarm(win, c"oauth-timeout")
+    let server = G.get(win, c"oauth-server")
+    if server != 0 {
+        G.put(win, c"oauth-server", 0)
+        G.disconnect(server)
+        G.unref(server)
+    }
+}
+
+fn port_number(server: u64) -> i32 needs { G } {
+    let uris = G.origins(server)
+    if uris == 0 { return 0 }
+    defer G.drop_uris(uris, G.uri_drop_fn().raw())
+    let uri = G.nth(uris, 0)
+    if uri == 0 { return 0 }
+    G.port(uri)
+}
+
+fn callback_field(query: u64, key: std.ffi.CStr) -> str needs { G } {
+    if query != 0 {
+        if G.query(query, key) is .Some(value) { return value.to_str() ?? "" }
+    }
+    ""
+}
+
+fn send_notice(msg: u64, status: u32, text: str) needs { G } {
+    let out = G.outgoing(msg)
+    G.set_header(out, c"Cache-Control", c"no-store")
+    G.set_header(out, c"Referrer-Policy", c"no-referrer")
+    G.set_header(out, c"Content-Security-Policy", c"default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+    G.set_header(out, c"X-Content-Type-Options", c"nosniff")
+    G.set_header(out, c"Connection", c"close")
+    G.respond(msg, status, 0)
+    let stamp = nonce()
+    if status != 200 || stamp.is_empty() {
+        provide { std.mem.Arena } { G.reply(msg, c"text/plain; charset=utf-8", 2, z(text), text.len()) }
+        return
+    }
+    // Only fixed localized text. Never reflect a URL or query value. Remove
+    // the authorization code from the address bar and current history entry.
+    let csp = "default-src 'none'; script-src 'nonce-$stamp'; style-src 'nonce-$stamp'; frame-ancestors 'none'; base-uri 'none'"
+    let head = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'><title>VisorTube</title>"
+    let script = "<script nonce='$stamp'>history.replaceState(null,'','/')</script>"
+    let css = r#"body{margin:0;display:grid;min-height:100vh;place-items:center;background:#141210;color:#fff4ea;font:18px/1.6 system-ui}main{width:min(85%,28rem)}h1{letter-spacing:-.05em;line-height:1.1}span{color:#ff7745}p{color:#d8c8bc}"#
+    let html = "$head$script<style nonce='$stamp'>$css</style><main><h1>Visor<span>Tube</span></h1><p>$text</p></main>"
+    provide { std.mem.Arena } {
+        G.set_header(out, c"Content-Security-Policy", z(csp))
+        G.reply(msg, c"text/html; charset=utf-8", 2, z(html), html.len())
+    }
+}
+
+fn callback_host(msg: u64, port: i32) -> bool needs { G } {
+    if G.header(G.incoming(msg), c"Host") is .Some(value) {
+        let host = value.to_str() ?? ""
+        return host == "127.0.0.1:$port"
+    }
+    false
+}
+
+@c_fn("vt_oauth_flushed")
+pub fn oauth_flushed(_msg: u64, server: u64) needs { G } {
+    G.disconnect(server)
+}
+
+@c_fn("vt_oauth_return")
+pub fn oauth_return(server: u64, msg: u64, path: std.ffi.CStr, query: u64, win: u64) needs { G } {
+    // A disconnected server may still finish a previously accepted request.
+    if G.get(win, c"closed") != 0 || G.get(win, c"oauth-server") != server {
+        send_notice(msg, 410, "VisorTube")
+        return
+    }
+    let port = G.get(server, c"port").to_i32()
+    let method = G.method(msg).to_str() ?? ""
+    let route = path.to_str() ?? ""
+    if method != "GET" || route != "/" || !callback_host(msg, port) {
+        send_notice(msg, 404, "VisorTube")
+        return
+    }
+    let expected = stored(server, c"state")
+    let actual = callback_field(query, c"state")
+    if expected.len() != 43 || actual.len() != 43 || !std.crypto.ct_eq(actual, expected) {
+        send_notice(msg, 400, "Invalid request. Return to VisorTube.")
+        return
+    }
+    let code = callback_field(query, c"code")
+    let denied = !callback_field(query, c"error").is_empty()
+    let verifier = stored(server, c"verifier")
+    let client = DesktopClient { id: stored(server, c"client-id"), secret: stored(server, c"client-secret") }
+    let form = exchange_body(client, port, code, verifier)
+    let accepted = !denied && !form.is_empty()
+    let message = if accepted {
+        tr(win, "VisorTube recibió la respuesta de Google. Vuelve a la aplicación. Ya puedes cerrar esta pestaña.",
+            "VisorTube received Google's response. Return to the app. You can close this tab.")
+    } else {
+        tr(win, "Conexión cancelada. Vuelve a VisorTube.", "Connection cancelled. Return to VisorTube.")
+    }
+    // Invalidate the single-use callback immediately but close its socket
+    // only once the browser has received the complete response.
+    clear_alarm(win, c"oauth-timeout")
+    G.put(win, c"oauth-server", 0)
+    G.own(msg, c"listener", server, G.unref_fn().raw())
+    action(msg, c"finished", G.oauth_flushed_fn().raw(), server)
+    send_notice(msg, 200, message)
+    G.present(win)
+    if !accepted {
+        connection_error(win, tr(win, "Google no concedió el acceso. Puedes volver a intentarlo.", "Google did not grant access. You can try again."))
+        return
+    }
+    note(win, tr(win, "Completando la conexión con Google…", "Finishing the Google connection…"), false)
+    account_request(win, AccountQuery { view: "exchange", key: "", page: "" }, form)
+}
+
+@c_fn("vt_oauth_timeout")
+pub fn oauth_timeout(win: u64) -> i32 needs { G } {
+    G.put(win, c"oauth-timeout", 0)
+    stop_listener(win)
+    connection_error(win, tr(win, "Se agotó el tiempo de conexión. Vuelve a intentarlo.", "Connection timed out. Try again."))
+    0
+}
+
+fn listen_for_google(win: u64, client: DesktopClient) needs { G } {
+    let server = G.object(G.server_type(), 0, 0, 0)
+    // SOUP_SERVER_LISTEN_IPV4_ONLY and port 0. No external interface.
+    if server == 0 || G.listen(server, 0, 2, 0) == 0 {
+        if server != 0 { G.unref(server) }
+        connection_error(win, tr(win, "No se pudo abrir la conexión local.", "Could not open the local callback."))
+        return
+    }
+    G.put(win, c"oauth-server", server)
+    let port = port_number(server)
+    let state = nonce()
+    let verifier = nonce()
+    let url = authorization(client.id, port, state, verifier)
+    if url.is_empty() {
+        stop_listener(win)
+        connection_error(win, tr(win, "No se pudo preparar la autorización.", "Could not prepare authorization."))
+        return
+    }
+    remember(server, c"client-id", client.id)
+    remember(server, c"client-secret", client.secret)
+    remember(server, c"state", state)
+    remember(server, c"verifier", verifier)
+    G.put(server, c"port", port.to_u64())
+    G.handler(server, c"/", G.oauth_return_fn().raw(), win, 0)
+    G.put(win, c"oauth-timeout", G.timer(180, G.oauth_timeout_fn().raw(), win).to_u64())
+    if !browser_tab(win, url) {
+        stop_listener(win)
+        connection_error(win, tr(win, "No se pudo abrir Google en el navegador.", "Could not open Google in your browser."))
+        return
+    }
+    busy(win, true)
+    note(win, tr(win, "Elige tu cuenta en Google. Pulsa Esc para cancelar.", "Choose your account in Google. Press Esc to cancel."), false)
+}

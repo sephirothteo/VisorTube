@@ -1,0 +1,209 @@
+namespace visortube
+
+fn connected(win: u64) -> bool needs { G } {
+    G.get(win, c"grant-expiry") != 0
+}
+
+fn account_pending(win: u64) -> bool needs { G } {
+    G.get(win, c"oauth-server") != 0 || G.get(win, c"account-request") != 0
+}
+
+fn stop_account_request(win: u64) needs { G } {
+    stop_listener(win)
+    let msg = G.get(win, c"account-request")
+    if msg != 0 {
+        G.put(win, c"account-request", 0)
+        G.cancel(G.get(msg, c"cancel"))
+    }
+}
+
+fn forget_account(win: u64) needs { G } {
+    stop_account_request(win)
+    clear_alarm(win, c"grant-expiry")
+    for key in [c"bearer", c"identity", c"uploads", c"my-channel", c"view", c"view-key",
+        c"view-token", c"prev-token", c"next-token", c"after-login"] {
+        G.put(win, key, 0)
+    }
+}
+
+fn sign_out(win: u64) needs { G } {
+    forget_account(win)
+    home(win)
+    update_identity(win)
+    note(win, tr(win, "Sesión cerrada en VisorTube. Tu navegador mantiene su cuenta.", "Signed out of VisorTube. Your browser stays signed in."), false)
+}
+
+@c_fn("vt_grant_expired")
+pub fn grant_expired(win: u64) -> i32 needs { G } {
+    G.put(win, c"grant-expiry", 0)
+    sign_out(win)
+    note(win, tr(win, "La sesión ha caducado. Vuelve a conectar tu cuenta.", "Session expired. Connect your account again."), true)
+    0
+}
+
+fn connection_error(win: u64, message: str) needs { G } {
+    busy(win, false)
+    G.button_allowed(G.get(win, c"authorize"), 1)
+    note(win, message, true)
+}
+
+fn cancel_connection(win: u64) needs { G } {
+    stop_account_request(win)
+    busy(win, false)
+    G.button_allowed(G.get(win, c"authorize"), 1)
+    note(win, tr(win, "Solicitud cancelada.", "Request cancelled."), false)
+}
+
+fn failure_text(win: u64, reason: str) -> str needs { G } {
+    match reason {
+        "quotaExceeded" | "dailyLimitExceeded" => tr(win, "Se agotó la cuota de YouTube. Inténtalo más tarde.", "YouTube API quota exhausted. Try again later."),
+        "accessNotConfigured" => tr(win, "Hay que activar YouTube Data API en Google Cloud.", "Enable YouTube Data API in Google Cloud."),
+        "youtubeSignupRequired" | "channelNotFound" => tr(win, "No se encontró un canal. Prueba otra cuenta.", "No channel found. Try another account."),
+        "playlistNotFound" | "playlistItemsNotAccessible" => tr(win, "La lista no está disponible para esta cuenta.", "This playlist is unavailable for this account."),
+        "insufficientPermissions" => tr(win, "Vuelve a conectar y acepta el permiso de lectura.", "Reconnect and grant read-only access."),
+        _ => tr(win, "No se pudo cargar YouTube. Revisa la conexión e inténtalo de nuevo.", "Could not load YouTube. Check your connection and try again."),
+    }
+}
+
+fn accept_grant(win: u64, grant: Grant) needs { G } {
+    let desired = stored(win, c"after-login")
+    // Keep an existing session intact until the new grant is validated.
+    sign_out(win)
+    remember(win, c"after-login", desired)
+    remember(win, c"bearer", grant.token)
+    let alarm = G.timer(grant.lifetime, G.grant_expired_fn().raw(), win)
+    G.put(win, c"grant-expiry", alarm.to_u64())
+    update_identity(win)
+    show_account(win, "channel", "", "")
+}
+
+@c_fn("vt_account_response")
+pub fn account_response(session: u64, result: u64, msg: u64) needs { G } {
+    let win = G.get(msg, c"owner")
+    defer G.unref(win)
+    defer G.unref(msg)
+    defer G.unref(G.get(msg, c"cancel"))
+    let data = G.receive(session, result, 0)
+    defer { if data != 0 { G.bytes_drop(data) } }
+    // A previous callback must not restore a signed-out user's rows.
+    if G.get(win, c"closed") != 0 || G.get(win, c"account-request") != msg { return }
+    G.put(win, c"account-request", 0)
+    busy(win, false)
+    G.button_allowed(G.get(win, c"authorize"), 1)
+    let status = G.status(msg)
+    let view = stored(msg, c"view")
+    let body = if data != 0 && G.bytes_size(data) <= 2097152 { read_output(data) } else { "" }
+    if view == "revoke" {
+        if status == 200 {
+            note(win, tr(win, "Acceso de VisorTube retirado en Google.", "VisorTube access removed from Google."), false)
+        } else {
+            show_settings(win, "")
+            note(win, tr(win, "Sesión cerrada. Revisa el permiso en Google.", "Signed out. Check your permissions on Google."), true)
+        }
+        return
+    }
+    if view == "exchange" {
+        if status == 200 {
+            if (read_grant(body) ?? .None) is .Some(grant) {
+                accept_grant(win, grant)
+                return
+            }
+        }
+        let error = field_text(std.json.Cursor.new(body), "error") ?? ""
+        let detail = field_text(std.json.Cursor.new(body), "error_description") ?? ""
+        let message = if detail.contains("client_secret") {
+            tr(win, "Google requiere el archivo de escritorio. Revisa visortube/google-desktop.json en tu configuración.",
+                "Google requires desktop credentials. Check visortube/google-desktop.json in your configuration directory.")
+        } else if error == "invalid_client" || error == "invalid_request" {
+            tr(win, "Google rechazó el cliente de escritorio. Revisa su configuración.", "Google rejected the desktop client. Check its configuration.")
+        } else if status == 0 {
+            tr(win, "No se pudo contactar con Google. Comprueba la red.", "Could not reach Google. Check your network.")
+        } else {
+            tr(win, "Google no concedió el acceso de lectura. Vuelve a conectar.", "Read-only access was not granted. Please reconnect.")
+        }
+        connection_error(win, message)
+        return
+    }
+    if !connected(win) { return }
+    if status == 401 {
+        sign_out(win)
+        note(win, tr(win, "Google ha cerrado la sesión. Vuelve a conectar.", "Google ended this session. Please reconnect."), true)
+        return
+    }
+    if status == 200 {
+        if (api_page(view, body) ?? .None) is .Some(page) {
+            populate_account(win, view, stored(msg, c"key"), stored(msg, c"page-token"), page)
+            return
+        }
+    }
+    G.put(win, c"after-login", 0)
+    note(win, failure_text(win, api_error(body) ?? ""), true)
+}
+
+struct AccountQuery {
+    view: str
+    key: str
+    page: str
+}
+
+fn account_request(win: u64, query: AccountQuery, form: str) needs { G } {
+    let view = query.view.clone()
+    let key = query.key.clone()
+    let page = query.page.clone()
+    let endpoint = match view {
+        "exchange" => EXCHANGE_ENDPOINT,
+        "revoke" => REVOKE_ENDPOINT,
+        _ => api_url(view, key, page),
+    }
+    let post = view == "exchange" || view == "revoke"
+    if endpoint.is_empty() || post != !form.is_empty() || (!post && !connected(win)) {
+        connection_error(win, failure_text(win, ""))
+        return
+    }
+    let msg = provide { std.mem.Arena } {
+        if post { G.message(c"POST", z(endpoint)) } else { G.message(c"GET", z(endpoint)) }
+    }
+    if msg == 0 {
+        connection_error(win, failure_text(win, ""))
+        return
+    }
+    stop_account_request(win)
+    // Separate session, no redirects and no authorization cache.
+    G.flags(msg, 18)
+    let headers = G.request_headers(msg)
+    G.set_header(headers, c"Cache-Control", c"no-store")
+    G.set_header(headers, c"Accept", c"application/json")
+    if post {
+        let bytes = provide { std.mem.Arena } { G.make_bytes(z(form), form.len()) }
+        G.post_bytes(msg, c"application/x-www-form-urlencoded", bytes)
+        G.bytes_drop(bytes)
+    } else {
+        let token = stored(win, c"bearer")
+        provide { std.mem.Arena } { G.set_header(headers, c"Authorization", z("Bearer $token")) }
+    }
+    remember(msg, c"view", view)
+    remember(msg, c"key", key)
+    remember(msg, c"page-token", page)
+    G.put(msg, c"owner", G.retain(win))
+    let cancel = G.cancellable()
+    G.put(msg, c"cancel", cancel)
+    G.put(win, c"account-request", msg)
+    busy(win, true)
+    G.send(G.get(win, c"api-session"), msg, 0, cancel, G.account_response_fn().raw(), msg)
+}
+
+fn revoke_access(win: u64) needs { G } {
+    if !connected(win) { return }
+    let token = escaped(stored(win, c"bearer"))
+    sign_out(win)
+    note(win, tr(win, "Retirando el acceso de Google…", "Removing Google access…"), false)
+    account_request(win, AccountQuery { view: "revoke", key: "", page: "" }, "token=$token")
+}
+
+fn show_account(win: u64, view: str, key: str, page: str) needs { G } {
+    if !connected(win) || account_pending(win) { return }
+    stop_search(win)
+    G.put(win, c"player", 0)
+    note(win, tr(win, "Cargando desde YouTube…", "Loading from YouTube…"), false)
+    account_request(win, AccountQuery { view: view.clone(), key: key.clone(), page: page.clone() }, "")
+}

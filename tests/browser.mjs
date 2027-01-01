@@ -11,6 +11,7 @@ const fakeScope = "https://www.googleapis.com/auth/youtube.readonly";
 const mime = { ".wasm": "application/wasm", ".mjs": "text/javascript", ".js": "text/javascript",
   ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml",
   ".html": "text/html; charset=utf-8", ".webmanifest": "application/manifest+json" };
+let update = false;
 const server = createServer(async (req, res) => {
   const match = /^\/(VisorTube|Unconfigured)\/([\w.-]*)$/.exec(req.url);
   const name = match?.[2] || "index.html";
@@ -18,8 +19,9 @@ const server = createServer(async (req, res) => {
   if (match && type) {
     try {
       let body = await readFile("build/site/" + name);
+      if (update && name === "sw.js") body = body.toString().replace('const name = prefix + "', 'const name = prefix + "new-');
       if (name === "index.html") {
-        const id = match[1] === "VisorTube" ? client : "";
+        const id = match[1] === "VisorTube" || update ? client : "";
         body = body.toString().replace(/name="google-client-id" content="[^"]*"/, 'name="google-client-id" content="' + id + '"');
       }
       res.writeHead(200, { "Content-Type": type });
@@ -68,6 +70,11 @@ async function check(browser, engine) {
       ++loads;
       return route.fulfill({ contentType: "text/javascript", body: "(" + fixture + ")();" });
     }
+    if (url.origin === "https://i.ytimg.com") {
+      assert.match(url.pathname, /^\/vi\/[\w-]{11}\/mqdefault\.jpg$/);
+      assert(!req.headers().authorization && !req.headers().cookie && !req.headers().referer);
+      return route.fulfill({ path: "build/site/icon-180.png", headers: { "Access-Control-Allow-Origin": "*" } });
+    }
     if (url.origin === "https://www.youtube-nocookie.com") {
       ++videos;
       return route.fulfill({ contentType: "text/html", body: "<title>Player</title>" });
@@ -85,12 +92,22 @@ async function check(browser, engine) {
     const endpoint = url.pathname.split("/").pop();
     calls.push(endpoint);
     const p = url.searchParams;
-    if (["channels", "subscriptions", "playlists"].includes(endpoint)) assert.equal(p.get("mine"), "true");
+    if (["subscriptions", "playlists"].includes(endpoint)) assert.equal(p.get("mine"), "true");
+    if (endpoint === "channels") {
+      if (p.has("id")) assert.equal(p.get("id"), "UC1234567890123456789012");
+      else if (p.has("forHandle")) assert.equal(p.get("forHandle"), "@mar");
+      else assert.equal(p.get("mine"), "true");
+    }
+    if (endpoint === "search") {
+      assert.equal(p.get("type"), "video");
+      assert.equal(p.get("q"), "río & mar");
+    }
     if (endpoint === "videos") assert.equal(p.get("myRating"), "like");
     const id = "UC1234567890123456789012";
     const next = p.get("pageToken") === "demo & next";
     const entries = {
-      channels: { id, snippet: { title: "Luz ☀", customUrl: "@luz" },
+      search: { id: { videoId: "01aBC34_56x" }, snippet: { title: "Río", channelTitle: "Mar" } },
+      channels: { id, snippet: { title: p.has("mine") ? "Luz ☀" : "Mar", customUrl: p.has("mine") ? "@luz" : "@mar" },
         contentDetails: { relatedPlaylists: { uploads: "UU1234567890123456789012" } } },
       subscriptions: { snippet: { title: next ? "Otra" : "<b>Primera</b>", resourceId: { channelId: id } } },
       playlists: { id: "PL0123456789", snippet: { title: "Favoritas" }, contentDetails: { itemCount: 2 } },
@@ -176,11 +193,23 @@ async function check(browser, engine) {
   await click('#rows button:has-text("Mis vídeos")');
   await shown('#rows button:has-text("Video de prueba")');
   await click("#back-library");
+  await shown('#rows button:has-text("Mis vídeos")');
+  await click("#back-library");
   await click('.grid [data-view="subscriptions"]');
   await shown("#next");
   assert.equal(await page.textContent(".record strong"), "<b>Primera</b>");
   assert.equal(await page.locator(".record b").count(), 0);
   await click("#next");
+  await shown("#prev");
+  assert.equal(await page.textContent(".record strong"), "Otra");
+  await click('.record');
+  await shown('#rows button:has-text("@mar")');
+  assert.equal(await page.textContent("#connect span"), "Luz ☀");
+  await click('#rows button:has-text("Vídeos del canal")');
+  await shown('#rows button:has-text("Video de prueba")');
+  await click("#back-library");
+  await shown('#rows button:has-text("@mar")');
+  await click("#back-library");
   await shown("#prev");
   assert.equal(await page.textContent(".record strong"), "Otra");
   await click("#prev");
@@ -196,6 +225,24 @@ async function check(browser, engine) {
   await click("#back-library");
   await click('.grid [data-view="liked"]');
   await shown('#rows button:has-text("Like")');
+  await page.waitForFunction(() => document.querySelector(".record img")?.naturalWidth > 0);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await input.fill("río & mar");
+  await input.press("Enter");
+  await shown('#rows button:has-text("Río")');
+  assert.equal(new URL(await page.getAttribute("#source", "href")).searchParams.get("search_query"), "río & mar");
+  await input.fill("https://www.youtube.com/@mar");
+  await input.press("Enter");
+  await shown('#rows button:has-text("@mar")');
+  await input.fill("https://www.youtube.com/playlist?list=PL0123456789");
+  await input.press("Enter");
+  await shown('#rows button:has-text("Video de prueba")');
+  await click(".brand");
+  await shown(".grid");
+  await click("summary");
+  await click('[data-view="uploads"]');
+  await shown('#rows button:has-text("Video de prueba")');
+  assert.equal(await page.getAttribute("#source", "href"), "https://www.youtube.com/playlist?list=UU1234567890123456789012");
   assert(!JSON.stringify(await ctx.storageState()).includes("synthetic"));
   await click("#connect");
   await click("#local-signout");
@@ -227,6 +274,31 @@ async function check(browser, engine) {
   console.log(engine, "passed mobile and desktop UI, consent, playback, account, pagination and expiry");
 }
 
+async function upgrade(browser) {
+  const ctx = await browser.newContext();
+  try {
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(host + "/Unconfigured/");
+    await page.waitForFunction(() => navigator.serviceWorker?.controller);
+    const second = await ctx.newPage();
+    await second.goto(host + "/Unconfigured/");
+    await page.locator("#connect").click();
+    assert(await page.locator("#authorize").isHidden());
+    await page.keyboard.press("Escape");
+    update = true;
+    await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+    await page.locator("#reload").waitFor({ state: "visible" });
+    await second.locator("#reload").waitFor({ state: "visible" });
+    await Promise.all([page.waitForNavigation(), page.locator("#reload").click()]);
+    assert.equal(await page.locator('meta[name="google-client-id"]').getAttribute("content"), client);
+    console.log("The new web client is available with a second tab still open");
+  } finally {
+    update = false;
+    await ctx.close();
+  }
+}
+
 async function offline(browser) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
@@ -253,7 +325,10 @@ try {
     const browser = await browsers[name].launch({ executablePath });
     try {
       await check(browser, name);
-      if (name === "chromium") await offline(browser);
+      if (name === "chromium") {
+        await offline(browser);
+        await upgrade(browser);
+      }
     } finally { await browser.close(); }
   }
 } finally { server.close(); }

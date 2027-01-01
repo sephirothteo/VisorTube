@@ -13,10 +13,10 @@ fn youtube_origin(url: str) -> bool {
 
 fn browser_args(name: str, url: str) -> Vec<str> {
     if !youtube_origin(url) { return [] }
-    // Sign in and switch accounts in a regular browser tab with the address
+    // Switch YouTube profiles in a regular browser tab with the address
     // bar visible. App windows share the selected browser's normal profile.
     if supports_app(name) {
-        if url == youtube_page("login") || url == youtube_page("switch") {
+        if url == youtube_page("switch") {
             return [name.clone(), url.clone()]
         }
         return [name.clone(), "--app=$url"]

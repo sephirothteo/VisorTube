@@ -1,0 +1,166 @@
+namespace visortube
+
+fn set_text(widget: u64, value: str) needs { G } {
+    provide { std.mem.Arena } { G.label_text(widget, z(value)) }
+}
+
+fn display(widget: u64, show: bool) needs { G } {
+    G.visible(widget, if show { 1 } else { 0 })
+}
+
+fn account_card(name: str) -> bool {
+    name == "subscriptions" || name == "channel" || name == "playlists" || name == "liked"
+}
+
+fn update_identity(win: u64) needs { G } {
+    let active = connected(win)
+    let name = stored(win, c"identity")
+    let fallback = if active { tr(win, "Mi cuenta", "Account") } else { tr(win, "Conectar", "Connect") }
+    let caption = if name.is_empty() { move fallback } else { name.clone() }
+    set_text(G.get(win, c"login-title"), caption)
+    let login = G.get(win, c"login-button")
+    provide { std.mem.Arena } { G.tooltip(login, z(caption)) }
+    if active { G.style(login, c"connected") } else { G.unstyle(login, c"connected") }
+    let heading = if name.is_empty() { tr(win, "Mi biblioteca", "My library") } else { name.clone() }
+    set_text(G.get(win, c"library-title"), heading)
+    set_text(G.get(win, c"account-name"), if active { caption } else { tr(win, "Conecta tu cuenta", "Connect your account") })
+    display(G.get(win, c"players"), !active)
+    display(G.get(win, c"player-heading"), !active)
+    display(G.get(win, c"account-footer"), active)
+    display(G.get(win, c"signout"), active)
+    display(G.get(win, c"review-revoke"), active)
+    display(G.get(win, c"switch-youtube"), !active)
+    display(G.get(win, c"switch-app"), active)
+    for page in ["subscriptions", "channel", "playlists", "liked"] {
+        let arrow = provide { std.mem.Arena } { G.get(win, z("arrow-$page")) }
+        if arrow != 0 { set_text(arrow, if active { "→" } else { "↗" }) }
+    }
+}
+
+fn paragraph(text: str) -> u64 needs { G } {
+    let line = label(text, c"explanation")
+    G.ellipsize(line, 0)
+    G.wrap(line, 1)
+    G.wrap_mode(line, 2)
+    G.max_chars(line, 62)
+    line
+}
+
+fn account_controls(win: u64) -> u64 needs { G } {
+    let outer = column(10)
+    G.style(outer, c"account-panel")
+    G.put(win, c"account-panel", outer)
+    let heading = label("", c"lead")
+    G.put(win, c"account-name", heading)
+    G.append(outer, heading)
+    let intro = paragraph(tr(win,
+        "VisorTube usa la API de YouTube para mostrar tu canal, suscripciones, listas y vídeos que te gustan. El acceso es de solo lectura y termina al cerrar la app o caducar la sesión.",
+        "VisorTube uses the YouTube API to show your channel, subscriptions, playlists and liked videos. Access is read-only and ends when the app closes or the session expires."))
+    G.append(outer, intro)
+    let info = paragraph(tr(win,
+        "Al continuar aceptas la política de privacidad y las condiciones de YouTube. Elige la cuenta de prueba autorizada en Google.",
+        "By continuing you agree to the privacy policy and YouTube Terms of Service. Choose your authorized test account in Google."))
+    G.append(outer, info)
+    let links = G.box_new(0, 8)
+    item(win, links, "policy", c"changes-prevent-symbolic", "Privacidad", "Privacy policy")
+    item(win, links, "terms", c"tab-new-symbolic", "Condiciones de YouTube", "YouTube terms")
+    G.append(outer, links)
+    let allow = G.button(c"")
+    G.style(allow, c"authorize")
+    G.halign(allow, 1)
+    G.put(win, c"authorize", allow)
+    bind(win, allow, "authorize", tr(win, "Elegir una cuenta en Google", "Choose an account on Google"))
+    G.append(outer, allow)
+    let out = link_button(win, "signout", c"system-log-out-symbolic", tr(win, "Cerrar sesión en VisorTube", "Sign out of VisorTube"), c"quiet")
+    G.put(win, c"signout", out)
+    G.append(outer, out)
+    let review = link_button(win, "review-revoke", c"edit-clear-symbolic", tr(win, "Retirar el acceso de Google…", "Revoke Google access…"), c"quiet")
+    G.put(win, c"review-revoke", review)
+    G.append(outer, review)
+    let confirm = column(8)
+    G.put(win, c"confirm-revoke", confirm)
+    G.append(confirm, paragraph(tr(win, "¿Retirar el acceso de VisorTube a esta cuenta de Google en todos tus dispositivos?",
+        "Remove VisorTube access to this Google account on all your devices?")))
+    let choices = G.box_new(0, 10)
+    let cancel = link_button(win, "cancel-revoke", c"go-previous-symbolic", tr(win, "Cancelar", "Cancel"), c"menu-item")
+    G.put(win, c"cancel-revoke", cancel)
+    G.append(choices, cancel)
+    item(win, choices, "revoke", c"edit-clear-symbolic", "Retirar acceso", "Revoke access")
+    G.append(confirm, choices)
+    G.append(outer, confirm)
+    item(win, outer, "permissions", c"tab-new-symbolic", "Gestionar permisos en Google", "Manage access on Google")
+    G.visible(outer, 0)
+    outer
+}
+
+fn show_settings(win: u64, desired: str) needs { G } {
+    home(win)
+    update_identity(win)
+    remember(win, c"after-login", desired)
+    set_compact(win, true)
+    G.put(win, c"settings-open", 1)
+    G.visible(G.get(win, c"empty"), 0)
+    G.visible(G.get(win, c"account-panel"), 1)
+    G.visible(G.get(win, c"confirm-revoke"), 0)
+    let allow = G.get(win, c"authorize")
+    let caption = if connected(win) { tr(win, "Cambiar cuenta en VisorTube", "Switch VisorTube account") }
+        else { tr(win, "Continuar con Google", "Continue with Google") }
+    provide { std.mem.Arena } { G.button_label(allow, z(caption)) }
+    let configured = local_client() is .Some(_)
+    G.button_allowed(allow, if configured { 1 } else { 0 })
+    if configured {
+        let _focused = G.focus(allow)
+    } else {
+        note(win, tr(win, "Comprueba el archivo google-desktop.json de VisorTube.", "Check the VisorTube google-desktop.json file."), true)
+    }
+}
+
+fn start_connection(win: u64) needs { G } {
+    if account_pending(win) || G.get(win, c"settings-open") == 0 { return }
+    if local_client() is .Some(client) {
+        G.button_allowed(G.get(win, c"authorize"), 0)
+        listen_for_google(win, client)
+    } else {
+        connection_error(win, tr(win, "Falta un cliente de Google válido.", "A valid Google client is required."))
+    }
+}
+
+fn signed_action(win: u64, name: str) -> bool needs { G } {
+    match name {
+        "login" | "cancel-revoke" => show_settings(win, ""),
+        "authorize" => start_connection(win),
+        "signout" => sign_out(win),
+        "review-revoke" => {
+            if connected(win) {
+                G.visible(G.get(win, c"review-revoke"), 0)
+                G.visible(G.get(win, c"confirm-revoke"), 1)
+                let _focused = G.focus(G.get(win, c"cancel-revoke"))
+            }
+        },
+        "revoke" => revoke_access(win),
+        "policy" | "terms" | "permissions" => {
+            let url = if name == "policy" { POLICY } else if name == "permissions" { ACCESS_SETTINGS } else { "https://www.youtube.com/t/terms" }
+            if !browser_tab(win, url) {
+                note(win, tr(win, "No se pudo abrir el navegador.", "Could not open the browser."), true)
+            }
+        },
+        "previous" | "next" => {
+            let view = stored(win, c"view")
+            if view.is_empty() { return false }
+            let key = if name == "next" { c"next-token" } else { c"prev-token" }
+            let token = stored(win, key)
+            if !token.is_empty() { show_account(win, view, stored(win, c"view-key"), token) }
+        },
+        _ => {
+            if !connected(win) { return false }
+            if account_card(name) {
+                show_account(win, name, "", "")
+            } else if name == "videos" {
+                let uploads = stored(win, c"uploads")
+                if list_id(uploads) { show_account(win, "playlist", uploads, "") }
+                else { show_account(win, "channel", "", "") }
+            } else { return false }
+        },
+    }
+    true
+}

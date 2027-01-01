@@ -10,17 +10,18 @@ test "destinations include account views, not arbitrary URLs" {
     assert youtube_page("https://example.org/").is_empty()
     assert youtube_page("../home").is_empty()
     assert youtube_page("").is_empty()
+    assert youtube_page("login").is_empty()
 }
 
 test "account pages stay in the selected browser" {
-    for name in ["login", "switch", "account", "channel", "subscriptions", "channels",
+    for name in ["switch", "account", "channel", "subscriptions", "channels",
         "videos", "history", "playlists", "later", "liked", "home", "shorts",
         "live", "studio", "upload", "music", "notifications", "privacy"] {
         let url = youtube_page(name)
         let args = browser_args("brave", url)
         assert args.len() == 2
         assert args[0] == "brave"
-        if name == "login" || name == "switch" {
+        if name == "switch" {
             assert args[1] == url
         } else {
             assert args[1] == "--app=$url"

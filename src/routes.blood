@@ -5,7 +5,6 @@ namespace visortube
 fn youtube_page(page: str) -> str {
     let path = match page {
         "home" => "/",
-        "login" => "/signin?next=%2Ffeed%2Fyou",
         "switch" => "/channel_switcher",
         "account" => "/account",
         // This is the signed-in You tab with the "View channel" control.

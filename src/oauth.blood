@@ -1,0 +1,94 @@
+namespace visortube
+
+// A desktop client is public. A local Google-issued "installed" JSON file
+// can override the public ID. No client secret belongs in the source tree.
+const DESKTOP_CLIENT: str = "510846117832-6ht0ajlno25qqnslaoug2g6um475bohe.apps.googleusercontent.com"
+const AUTHORIZE_ENDPOINT: str = "https://accounts.google.com/o/oauth2/v2/auth"
+const EXCHANGE_ENDPOINT: str = "https://oauth2.googleapis.com/token"
+const REVOKE_ENDPOINT: str = "https://oauth2.googleapis.com/revoke"
+const POLICY: str = "https://sephirothteo.github.io/VisorTube/privacy.html"
+const ACCESS_SETTINGS: str = "https://myaccount.google.com/permissions"
+
+struct DesktopClient {
+    id: str
+    secret: str
+}
+
+struct Grant {
+    token: str
+    lifetime: u32
+}
+
+fn valid_client(id: str) -> bool {
+    let parts = id.split(".")
+    if parts.len() != 4 || parts[1] != "apps" || parts[2] != "googleusercontent" || parts[3] != "com" { return false }
+    let label = parts[0].clone()
+    let prefix = label.split("-")[0].clone()
+    if prefix.is_empty() || prefix.len() + 1 >= label.len() || !media_key(label) || label.len() > 200 { return false }
+    for ch in prefix.chars() {
+        if ch < 48 || ch > 57 { return false }
+    }
+    true
+}
+
+fn desktop_client(data: str) -> Option<DesktopClient> fails { std.json.Bad } {
+    if data.is_empty() || data.len() > 65536 || !complete_object(data)? { return .None }
+    let installed = std.json.Cursor.new(data).field("installed")?
+    let id = field_text(installed, "client_id")?
+    if !valid_client(id) { return .None }
+    let secret = field_text(installed, "client_secret") ?? ""
+    if secret.len() > 512 || secret.contains("\u{0}") { return .None }
+    // Ignore auth_uri, token_uri and redirect_uris from the file.
+    .Some(DesktopClient { id, secret })
+}
+
+fn challenge(verifier: str) -> str {
+    std.enc.base64_str(std.crypto.sha256(verifier), .UrlNoPad)
+}
+
+fn redirect_uri(port: i32) -> str {
+    if port < 1 || port > 65535 { return "" }
+    "http://127.0.0.1:$port/"
+}
+
+fn authorization(id: str, port: i32, state: str, verifier: str) -> str {
+    let callback = redirect_uri(port)
+    if callback.is_empty() || !valid_client(id) || state.len() != 43 || verifier.len() != 43 ||
+        !media_key(state) || !media_key(verifier) || state == verifier { return "" }
+    let back = escaped(callback)
+    let proof = challenge(verifier)
+    let scope = escaped(YOUTUBE_READ)
+    "$AUTHORIZE_ENDPOINT?client_id=$id&redirect_uri=$back&response_type=code&scope=$scope&state=$state&code_challenge=$proof&code_challenge_method=S256&access_type=online&prompt=select_account"
+}
+
+fn exchange_body(client: DesktopClient, port: i32, code: str, verifier: str) -> str {
+    let back = escaped(redirect_uri(port))
+    if back.is_empty() || code.is_empty() || code.len() > 4096 || verifier.len() != 43 ||
+        !media_key(verifier) || !valid_client(client.id) { return "" }
+    let id = client.id.clone()
+    let grant = escaped(code)
+    let form = "client_id=$id&code=$grant&code_verifier=$verifier&redirect_uri=$back&grant_type=authorization_code"
+    if !client.secret.is_empty() {
+        form.push("&client_secret=")
+        std.url.encode_component(mut form, client.secret)
+    }
+    form
+}
+
+fn read_grant(data: str) -> Option<Grant> fails { std.json.Bad } {
+    if data.is_empty() || data.len() > 65536 || !complete_object(data)? { return .None }
+    let obj = std.json.Cursor.new(data)
+    if std.text.ascii_lower_str(field_text(obj, "token_type")?) != "bearer" { return .None }
+    let lifetime = obj.field("expires_in")?.as_u64()?
+    if lifetime == 0 || lifetime > 86400 { return .None }
+    // When omitted, OAuth defines the granted scope to equal the requested one.
+    if obj.opt_str("scope")? is .Some(scope) {
+        if scope.trim() != YOUTUBE_READ { return .None }
+    }
+    let token = field_text(obj, "access_token")?
+    if token.is_empty() || token.len() > 16384 { return .None }
+    for ch in token.chars() {
+        if ch < 33 || ch > 126 { return .None }
+    }
+    .Some(Grant { token, lifetime: lifetime.to_u32() })
+}

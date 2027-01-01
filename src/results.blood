@@ -36,7 +36,7 @@ fn load_cover(win: u64, picture: u64, id: str) needs { G } {
     G.unref(msg)
 }
 
-fn cover(win: u64, video: Video) -> u64 needs { G } {
+fn video_preview(win: u64, id: str) -> u64 needs { G } {
     let layer = G.overlay()
     G.clip(layer, 1)
     G.style(layer, c"cover")
@@ -46,7 +46,12 @@ fn cover(win: u64, video: Video) -> u64 needs { G } {
     let picture = G.picture()
     G.fit(picture, 2)
     G.layer(layer, picture)
-    load_cover(win, picture, video.id)
+    load_cover(win, picture, id)
+    layer
+}
+
+fn cover(win: u64, video: Video) -> u64 needs { G } {
+    let layer = video_preview(win, video.id)
     let length = if video.live { tr(win, "DIRECTO", "LIVE") } else { video.duration.clone() }
     if !length.is_empty() && length.len() < 12 {
         let badge = label(length, c"duration")
@@ -108,6 +113,9 @@ fn result_row(win: u64, video: Video) -> u64 needs { G } {
 
 fn clear_rows(win: u64) needs { G } {
     stop_images(win)
+    G.put(win, c"view", 0)
+    G.put(win, c"settings-open", 0)
+    G.visible(G.get(win, c"account-panel"), 0)
     let list = G.get(win, c"list")
     loop {
         let child = G.first(list)
@@ -122,6 +130,8 @@ fn clear_rows(win: u64) needs { G } {
 
 fn home(win: u64) needs { G } {
     stop_search(win)
+    stop_account_request(win)
+    G.put(win, c"after-login", 0)
     G.put(win, c"player", 0)
     busy(win, false)
     clear_rows(win)

@@ -156,12 +156,20 @@ fn search(win: u64, query: str, page: u64) needs { G } {
 }
 
 fn submit(win: u64, sender: u64) needs { G } {
+    if account_pending(win) {
+        if sender == G.get(win, c"button") { cancel_connection(win) }
+        return
+    }
     if G.get(win, c"button") == sender && G.get(win, c"search") != 0 {
         cancel_search(win)
         return
     }
     let entry = G.get(win, c"entry")
     let text = G.text(entry).to_str() ?? ""
+    if connected(win) {
+        signed_submit(win, request(text))
+        return
+    }
     match request(text) {
         .Empty => {
             let _ok = G.focus(entry)
@@ -182,6 +190,7 @@ pub fn submitted(sender: u64, win: u64) needs { G } {
 
 @c_fn("vt_activate")
 pub fn row_activated(_list: u64, row: u64, win: u64) needs { G } {
+    if activate_account_row(win, row, false) { return }
     let id = G.get_name(row).to_str() ?? ""
     if valid_id(id) { play(win, id) }
 }

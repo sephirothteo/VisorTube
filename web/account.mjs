@@ -8,7 +8,12 @@ const videoID = id => typeof id === "string" && /^[\w-]{11}$/.test(id);
 const find = query => document.querySelector(query);
 
 function apiURL(type, id, page) {
+  const creator = channelID(id) ? { id } : { forHandle: id };
   const endpoints = {
+    creator: ["channels", { ...creator, part: "snippet,contentDetails" },
+      "items(id,snippet(title,customUrl),contentDetails(relatedPlaylists(uploads)))"],
+    search: ["search", { type: "video", q: id },
+      "items(id(videoId),snippet(title,channelTitle))"],
     channel: ["channels", { mine: "true", part: "snippet,contentDetails" },
       "items(id,snippet(title,customUrl),contentDetails(relatedPlaylists(uploads)))"],
     subscriptions: ["subscriptions", { mine: "true", order: "alphabetical" },
@@ -20,6 +25,8 @@ function apiURL(type, id, page) {
       "items(snippet(title,videoOwnerChannelTitle,resourceId(videoId)))"],
   };
   if (!Object.hasOwn(endpoints, type) || (type === "playlist" && !listID(id))) throw new Error("list");
+  if (type === "creator" && !channelID(id) && !/^@[^/?#\s]{1,160}$/u.test(id)) throw new Error("channel");
+  if (type === "search" && (!id || id.length > 1024)) throw new Error("search");
   const [path, args, fields] = endpoints[type];
   const url = new URL("https://www.googleapis.com/youtube/v3/" + path);
   url.search = new URLSearchParams({ part: "snippet", maxResults: "50",
@@ -60,8 +67,12 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     playlists: tr("Playlists", "Listas"),
     liked: tr("Liked videos", "Me gusta"),
     channel: tr("My channel", "Mi canal"),
+    creator: tr("Channel", "Canal"),
+    playlist: tr("Playlist", "Lista"),
+    search: tr("Search results", "Resultados"),
+    uploads: tr("My videos", "Mis vídeos"),
   };
-  let token = "", profile, timer, request, current, previous, attempt = 0;
+  let token = "", profile, timer, request, current, attempt = 0;
   let attemptTimer;
 
   function setProfile(user) {
@@ -79,11 +90,12 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
 
   function home() {
     cancelRequest();
-    current = previous = null;
+    current = null;
     rows.replaceChildren();
     info.textContent = "";
     heading.textContent = libraryTitle;
     back.hidden = find("#collection").hidden = true;
+    document.body.classList.remove("browsing");
     find(".grid").hidden = find("#youtube-library").hidden = false;
     source.href = base;
     prev.hidden = next.hidden = true;
@@ -102,6 +114,7 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     find("#account-title").textContent = "";
     find("#account-info").textContent = "";
     status.textContent = "";
+    find('[role=search] input').value = "";
     notify(message);
   }
   function expired() {
@@ -130,10 +143,20 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     catch { done(null); }
   }
 
-  function record(icon, title, caption, click) {
+  function record(icon, title, caption, click, video) {
     const button = document.createElement("button");
     button.className = "record";
-    button.append(find('.grid use[href="#' + icon + '"]').parentNode.cloneNode(true));
+    const glyph = find('.grid use[href="#' + icon + '"]').parentNode.cloneNode(true);
+    if (videoID(video)) {
+      const preview = new Image();
+      preview.alt = "";
+      preview.loading = "lazy";
+      preview.crossOrigin = "anonymous";
+      preview.referrerPolicy = "no-referrer";
+      preview.addEventListener("error", () => preview.replaceWith(glyph), { once: true });
+      preview.src = "https://i.ytimg.com/vi/" + video + "/mqdefault.jpg";
+      button.append(preview);
+    } else button.append(glyph);
     const text = document.createElement("span");
     const name = document.createElement("strong");
     name.dir = "auto";
@@ -157,24 +180,25 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
       if (!s || typeof s.title !== "string" || !s.title) continue;
       if (type === "subscriptions") {
         const id = s.resourceId?.channelId;
-        if (channelID(id)) record("profile", s.title, tr("View channel on YouTube ↗", "Ver canal en YouTube ↗"),
-          () => go(base + "channel/" + id, true));
+        if (channelID(id)) record("profile", s.title, tr("Channel and videos", "Canal y vídeos"),
+          () => show({ type: "creator", id, title: s.title, parent: view }));
       } else if (type === "playlists") {
         const id = item.id;
         const count = item.contentDetails?.itemCount;
-        const caption = Number.isInteger(count) ? count + tr(" videos", " vídeos") : "";
+        const caption = count === 1 ? tr("1 video", "1 vídeo") :
+          Number.isInteger(count) ? count + tr(" videos", " vídeos") : "";
         if (listID(id)) record("list", s.title, caption,
-          () => show({ type: "playlist", id, title: s.title }, view));
+          () => show({ type: "playlist", id, title: s.title, parent: view }));
       } else {
-        const id = type === "liked" ? item.id : s.resourceId?.videoId;
+        const id = type === "liked" ? item.id : type === "search" ? item.id?.videoId : s.resourceId?.videoId;
         if (videoID(id)) record("screen", s.title, s.channelTitle || s.videoOwnerChannelTitle,
-          () => go(base + "watch?v=" + id, playExternally()));
+          () => go(base + "watch?v=" + id, playExternally()), id);
       }
     }
     if (!rows.childElementCount) info.textContent = tr("No items here yet.", "Todavía no hay elementos.");
     for (const [button, value] of [[prev, page.prevPageToken], [next, page.nextPageToken]]) {
       button.hidden = typeof value !== "string" || !value || value.length > 2048;
-      button.onclick = button.hidden ? null : () => show({ ...view, page: value }, previous);
+      button.onclick = button.hidden ? null : () => show({ ...view, page: value });
     }
   }
 
@@ -194,23 +218,50 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
       "No se pudo cargar esta vista. Vuelve a intentarlo o abre YouTube.");
   }
 
-  async function show(view, parent = null) {
+  function youtubeLink(view) {
+    if (view.link) return view.link;
+    if (view.type === "playlist") return base + "playlist?list=" + view.id;
+    if (view.type === "creator") return base + "channel/" + view.id;
+    if (view.type === "channel" && profile?.id) return base + "channel/" + profile.id;
+    return find('.grid a[data-view="' + view.type + '"]').href;
+  }
+
+  function renderChannel(view, entry) {
+    if (!channelID(entry?.id) || !entry.snippet?.title) throw new Error("channel");
+    const mine = view.type === "channel";
+    const name = entry.snippet.title;
+    const uploads = entry.contentDetails?.relatedPlaylists?.uploads;
+    if (mine) setProfile({ id: entry.id, name, uploads });
+    heading.textContent = name;
+    source.href = base + "channel/" + entry.id;
+    record("profile", entry.snippet.customUrl || name, tr("Open channel on YouTube ↗", "Abrir canal en YouTube ↗"),
+      () => go(source.href, true));
+    const title = mine ? titles.uploads : tr("Channel videos", "Vídeos del canal");
+    if (listID(uploads)) record("screen", title, name,
+      () => show({ type: "playlist", id: uploads, title, parent: view }));
+    if (mine) {
+      record("screen", titles.subscriptions, "", () => show({ type: "subscriptions" }));
+      record("list", titles.playlists, "", () => show({ type: "playlists" }));
+      record("heart", titles.liked, "", () => show({ type: "liked" }));
+    }
+  }
+
+  async function show(view) {
     if (!token || !online()) return;
     cancelRequest();
     current = view;
-    previous = parent;
-    const { type, id, page } = view;
+    const { type, id, page, parent } = view;
+    notify("");
+    document.body.classList.add("browsing");
     const ctrl = request = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 20000);
     clearPlayer();
     find(".grid").hidden = find("#youtube-library").hidden = true;
     back.hidden = find("#collection").hidden = false;
-    back.querySelector("span").textContent = parent ? titles.playlists : tr("Library", "Biblioteca");
+    back.querySelector("span").textContent = parent ? titles[parent.type] : tr("Library", "Biblioteca");
     prev.hidden = next.hidden = true;
     heading.textContent = view.title || titles[type];
-    source.href = type === "playlist" ? base + "playlist?list=" + id :
-      type === "channel" && profile?.id ? base + "channel/" + profile.id :
-      find('.grid a[data-view="' + type + '"]').href;
+    source.href = youtubeLink(view);
     rows.replaceChildren();
     info.textContent = tr("Loading from YouTube…", "Cargando desde YouTube…");
     heading.tabIndex = -1;
@@ -227,25 +278,12 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
       if (ctrl !== request) return;
       if (!result.ok || !Array.isArray(data?.items)) throw new Error(data?.error?.errors?.[0]?.reason || "api");
       info.textContent = "";
-      if (type === "channel") {
-        const me = data.items[0];
-        if (!channelID(me?.id) || !me.snippet?.title) throw new Error("channel");
-        const uploads = me.contentDetails?.relatedPlaylists?.uploads;
-        setProfile({ id: me.id, name: me.snippet.title });
-        heading.textContent = profile.name;
-        source.href = base + "channel/" + me.id;
-        record("profile", me.snippet.customUrl || profile.name, tr("Open channel on YouTube ↗", "Abrir canal en YouTube ↗"),
-          () => go(source.href, true));
-        if (listID(uploads)) record("screen", tr("My videos", "Mis vídeos"), profile.name,
-          () => show({ type: "playlist", id: uploads, title: tr("My videos", "Mis vídeos") }));
-        record("screen", titles.subscriptions, "", () => show({ type: "subscriptions" }));
-        record("list", titles.playlists, "", () => show({ type: "playlists" }));
-        record("heart", titles.liked, "", () => show({ type: "liked" }));
-      } else render(view, data);
+      if (type === "channel" || type === "creator") renderChannel(view, data.items[0]);
+      else render(view, data);
     } catch (error) {
       if (ctrl !== request) return;
       info.textContent = errorText(error.message);
-      record("history", tr("Retry", "Reintentar"), "", () => show(view, parent));
+      record("history", tr("Retry", "Reintentar"), "", () => show(view));
     } finally {
       clearTimeout(timeout);
       if (ctrl === request) request = null;
@@ -298,8 +336,8 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     const id = ++attempt;
     find("#account-title").textContent = profile?.name || tr("Connect your account", "Conecta tu cuenta");
     find("#account-info").textContent = tr(
-      "VisorTube reads your channel, subscriptions, playlists and likes from YouTube. Access lasts for this tab or until it expires. It cannot change your account.",
-      "VisorTube lee tu canal, suscripciones, listas y vídeos que te gustan en YouTube. El acceso dura hasta que cierres la pestaña o caduque la sesión. No puede modificar tu cuenta.");
+      "VisorTube reads your channel, subscriptions, playlists and likes from YouTube. Access ends when this tab closes or the session expires. Choose an authorized test account. VisorTube cannot change your account.",
+      "VisorTube lee tu canal, suscripciones, listas y vídeos que te gustan en YouTube. El acceso dura hasta que cierres la pestaña o caduque la sesión. Elige la cuenta de prueba autorizada. VisorTube no puede modificar tu cuenta.");
     for (const selector of ["#local-signout", "#disconnect", "#permissions"]) find(selector).hidden = !token;
     authorize.textContent = token ? tr("Switch account", "Cambiar cuenta") : tr("Continue with Google", "Continuar con Google");
     authorize.hidden = !client;
@@ -340,11 +378,14 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     link.addEventListener("click", event => {
       if (!token || event.ctrlKey || event.metaKey || event.shiftKey) return;
       event.preventDefault();
-      show({ type: link.dataset.view });
+      if (link.dataset.view === "uploads") {
+        if (listID(profile?.uploads)) show({ type: "playlist", id: profile.uploads, title: titles.uploads });
+        else show({ type: "channel" });
+      } else show({ type: link.dataset.view });
     });
   }
   function returnToLibrary() {
-    if (previous) show(previous);
+    if (current?.parent) show(current.parent);
     else {
       const last = current;
       home();
@@ -353,5 +394,30 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
   }
   back.addEventListener("click", returnToLibrary);
   window.addEventListener("pagehide", () => { if (token) forget(""); });
-  return () => { if (current) returnToLibrary(); };
+  // Only process URLs canonicalized by the shared Blood parser.
+  function browse(link) {
+    if (!token || !link) return false;
+    const url = new URL(link);
+    if (url.origin !== "https://www.youtube.com") return false;
+    const list = url.searchParams.get("list");
+    const query = url.searchParams.get("search_query");
+    const channel = /^\/(?:channel\/)?([^/]+)\/videos$/.exec(url.pathname);
+    if (url.pathname === "/results" && query) show({ type: "search", id: query, link });
+    else if (url.pathname === "/playlist" && listID(list)) show({ type: "playlist", id: list, link });
+    else if (channel) show({ type: "creator", id: decodeURIComponent(channel[1]), link });
+    else {
+      const shortcut = [...document.querySelectorAll(".grid [data-view]")].find(a => a.href === link);
+      if (!shortcut) return false;
+      show({ type: shortcut.dataset.view });
+    }
+    return true;
+  }
+  find(".brand").addEventListener("click", event => {
+    if (!token || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    clearPlayer();
+    home();
+    heading.focus();
+  });
+  return { browse, back() { if (current) returnToLibrary(); } };
 }

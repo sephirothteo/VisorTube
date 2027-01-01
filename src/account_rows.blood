@@ -1,0 +1,151 @@
+namespace visortube
+
+fn add_account_row(win: u64, title: str, subtitle: str, icon: std.ffi.CStr, kind: str, key: str) needs { G } {
+    let row = G.row()
+    let content = G.box_new(0, 14)
+    if kind == "watch" && G.get(win, c"session") != 0 {
+        G.append(content, video_preview(win, key))
+    } else {
+        let glyph = image(icon, 22)
+        G.style(glyph, c"account-symbol")
+        G.append(content, glyph)
+    }
+    let lines = column(4)
+    G.width(lines, 1)
+    G.valign(lines, 3)
+    let first = label(title, c"title")
+    G.wrap(first, 1)
+    G.wrap_mode(first, 2)
+    G.lines(first, 2)
+    G.append(lines, first)
+    if !subtitle.is_empty() { G.append(lines, label(subtitle, c"channel")) }
+    G.append(content, lines)
+    let external = kind == "watch" || kind == "profile"
+    let arrow = label(if external { "↗" } else { "→" }, c"play")
+    G.append(content, arrow)
+    G.row_child(row, content)
+    remember(row, c"record", kind)
+    remember(row, c"record-id", key)
+    provide { std.mem.Arena } { G.tooltip(row, z(title)) }
+    G.list_add(G.get(win, c"list"), row)
+}
+
+fn account_row(win: u64, item: LibraryItem) needs { G } {
+    let id = item.id.clone()
+    match item.action {
+        "profile" => {
+            add_account_row(win, item.title, item.subtitle, c"avatar-default-symbolic", "profile", id)
+            if list_id(item.uploads) {
+                add_account_row(win, tr(win, "Vídeos del canal", "Channel videos"), item.title, c"video-x-generic-symbolic", "playlist", item.uploads)
+            }
+        },
+        "creator" => add_account_row(win, item.title, tr(win, "Ver canal y vídeos", "Channel and videos"), c"avatar-default-symbolic", "creator", id),
+        "playlist" => {
+            let count = item.subtitle.clone()
+            let caption = if count.is_empty() { "" } else if count == "1" { tr(win, "1 vídeo", "1 video") } else { tr(win, "$count vídeos", "$count videos") }
+            add_account_row(win, item.title, caption, c"view-list-symbolic", "playlist", id)
+        },
+        "watch" => add_account_row(win, item.title, item.subtitle, c"media-playback-start-symbolic", "watch", id),
+        _ => {},
+    }
+}
+
+fn activate_account_row(win: u64, row: u64, external: bool) -> bool needs { G } {
+    let kind = stored(row, c"record")
+    if kind.is_empty() { return false }
+    if !connected(win) { return true }
+    let id = stored(row, c"record-id")
+    if kind == "watch" && valid_id(id) {
+        open_web(win, watch_url(id))
+    } else if (kind == "profile" || (external && kind == "creator")) && valid_channel(id) {
+        open_web(win, "https://www.youtube.com/channel/$id")
+    } else if external && kind == "playlist" && list_id(id) {
+        open_web(win, "https://www.youtube.com/playlist?list=$id")
+    } else if kind == "playlist" || kind == "creator" {
+        show_account(win, kind, id, "")
+    } else if account_card(kind) { command(win, kind) }
+    true
+}
+
+fn account_heading(win: u64, view: str) -> str needs { G } {
+    match view {
+        "channel" => tr(win, "Mi canal", "My channel"),
+        "creator" => tr(win, "Canal", "Channel"),
+        "subscriptions" => tr(win, "Suscripciones", "Subscriptions"),
+        "playlists" => tr(win, "Listas", "Playlists"),
+        "liked" => tr(win, "Me gusta", "Liked videos"),
+        "playlist" => tr(win, "Vídeos de la lista", "Playlist videos"),
+        "search" => tr(win, "Resultados", "Results"),
+        _ => "",
+    }
+}
+
+fn populate_account(win: u64, view: str, key: str, token: str, page: LibraryPage) needs { G } {
+    let n = page.rows.len()
+    let desired = stored(win, c"after-login")
+    G.put(win, c"after-login", 0)
+    if view == "channel" {
+        if n == 0 {
+            note(win, failure_text(win, "channelNotFound"), true)
+            return
+        }
+        let profile = page.rows[0]
+        remember(win, c"identity", profile.title)
+        remember(win, c"my-channel", profile.id)
+        remember(win, c"uploads", profile.uploads)
+        update_identity(win)
+        if account_card(desired) && desired != "channel" {
+            show_account(win, desired, "", "")
+            return
+        }
+        if desired == "videos" && list_id(profile.uploads) {
+            show_account(win, "playlist", profile.uploads, "")
+            return
+        }
+    }
+    clear_rows(win)
+    set_compact(win, true)
+    G.visible(G.get(win, c"empty"), 0)
+    G.visible(G.get(win, c"list"), 1)
+    remember(win, c"view", view)
+    remember(win, c"view-key", key)
+    remember(win, c"view-token", token)
+    remember(win, c"prev-token", page.prev)
+    remember(win, c"next-token", page.next)
+    display(G.get(win, c"pages"), !page.prev.is_empty() || !page.next.is_empty())
+    display(G.get(win, c"previous"), !page.prev.is_empty())
+    display(G.get(win, c"next"), !page.next.is_empty())
+    set_text(G.get(win, c"index"), "")
+    G.put(win, c"images", G.cancellable())
+    for entry in page.rows { account_row(win, entry) }
+    if view == "channel" {
+        add_account_row(win, account_heading(win, "subscriptions"), "", c"folder-videos-symbolic", "subscriptions", "")
+        add_account_row(win, account_heading(win, "playlists"), "", c"view-list-symbolic", "playlists", "")
+        add_account_row(win, account_heading(win, "liked"), "", c"starred-symbolic", "liked", "")
+    }
+    let title = account_heading(win, view)
+    let summary = if n == 0 { tr(win, "$title  ·  No hay elementos.", "$title  ·  Nothing here yet.") }
+        else { "YouTube  ·  $title" }
+    note(win, summary, false)
+}
+
+fn signed_submit(win: u64, input: Request) needs { G } {
+    match input {
+        .Empty => note(win, tr(win, "Escribe un tema o pega un enlace de YouTube.", "Enter a topic or paste a YouTube link."), false),
+        .Invalid => note(win, tr(win, "El enlace no es válido.", "Invalid link."), true),
+        .Page(page) => command(win, page),
+        .Watch(id) => open_web(win, watch_url(id)),
+        .Search(query) => show_account(win, "search", query, ""),
+        .Browse(url) => {
+            let prefix = "https://www.youtube.com/playlist?list="
+            if url.starts_with(prefix) {
+                let key = url[prefix.len()..url.len()].clone()
+                if list_id(key) { show_account(win, "playlist", key, "") }
+            } else {
+                let parts = url.split("/")
+                let name = parts[parts.len() - 2].clone()
+                if name.starts_with("@") || valid_channel(name) { show_account(win, "creator", name, "") }
+            }
+        },
+    }
+}

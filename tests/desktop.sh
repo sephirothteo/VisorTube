@@ -59,20 +59,47 @@ enter() {
     xdotool key Return
 }
 start_window() {
-    "$VT_BIN" >> "$VT_TMP/log" 2>&1 & app=$!
+    "$VT_BIN" "$@" >> "$VT_TMP/log" 2>&1 & app=$!
     id=$(timeout 8s xdotool search --sync --onlyvisible --name '^VisorTube$' | head -1)
     xdotool windowfocus "$id"
     sleep 0.3
 }
 trap 'cat "$VT_TMP/log"; if test -n "${app:-}"; then kill "$app" 2>/dev/null || true; fi' EXIT
-"$VT_BIN" --open login
-wait_for grep -qFx 'https://www.youtube.com/signin?next=%2Ffeed%2Fyou' "$VT_TMP/web"
+# Opening the account controls must never silently open a YouTube sign-in URL.
+start_window --open login
+test ! -e "$VT_TMP/web"
+xdotool key Return
+wait_for grep -q '^https://accounts.google.com/o/oauth2/v2/auth?' "$VT_TMP/web"
+python3 - "$VT_TMP/web" <<'PYTHON'
+import sys
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
+from http.client import HTTPConnection
+
+args = parse_qs(urlsplit(Path(sys.argv[1]).read_text().strip()).query)
+assert args["scope"] == ["https://www.googleapis.com/auth/youtube.readonly"]
+assert args["code_challenge_method"] == ["S256"]
+assert len(args["state"][0]) == len(args["code_challenge"][0]) == 43
+assert "client_secret" not in args and "code_verifier" not in args
+uri = urlsplit(args["redirect_uri"][0])
+assert uri.scheme == "http" and uri.hostname == "127.0.0.1" and uri.port
+for state, expected in [("unrelated", 400), (args["state"][0], 200)]:
+    conn = HTTPConnection(uri.hostname, uri.port, timeout=4)
+    conn.request("GET", "/?" + urlencode({"state": state, "error": "access_denied"}))
+    res = conn.getresponse()
+    assert res.status == expected and res.getheader("Cache-Control") == "no-store"
+    assert state.encode() not in res.read()
+    conn.close()
+PYTHON
+xdotool key ctrl+q
+wait "$app"
+app=
 "$VT_BIN" --open switch
 wait_for grep -qFx 'https://www.youtube.com/channel_switcher' "$VT_TMP/web"
 "$VT_BIN" --open studio
 wait_for grep -qFx -- '--app=https://studio.youtube.com/' "$VT_TMP/web"
 if "$VT_BIN" --open 'https://example.org/' 2>/dev/null; then exit 1; fi
-if VISORTUBE_BROWSER='brave --guest' "$VT_BIN" --open login 2>/dev/null; then exit 1; fi
+if VISORTUBE_BROWSER='brave --guest' "$VT_BIN" --open home 2>/dev/null; then exit 1; fi
 test "$(wc -l < "$VT_TMP/web")" -eq 3
 start_window
 xdotool key ctrl+s ctrl+m ctrl+h
