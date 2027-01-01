@@ -1,6 +1,6 @@
 // Cache only VisorTube's static files. Leave all Google and YouTube traffic alone.
 const prefix = "visortube-" + self.registration.scope + "-";
-const name = prefix + "62176b0375bc0b33";
+const name = prefix + "f0b5617760c74611";
 const files = ["index.html","routes.wasm","visortube.svg","cover.jpg","app.css","app.mjs","engine.mjs","account.mjs","privacy.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png"].map(path => new URL(path, self.registration.scope).href);
 const home = new URL("index.html", self.registration.scope).href;
 self.addEventListener("install", event => {
