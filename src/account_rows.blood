@@ -95,6 +95,18 @@ fn populate_account(win: u64, view: str, key: str, token: str, page: LibraryPage
         remember(win, c"my-channel", profile.id)
         remember(win, c"uploads", profile.uploads)
         update_identity(win)
+        let input = stored(win, c"startup-input")
+        if !input.is_empty() {
+            G.put(win, c"startup-input", 0)
+            let entry = G.get(win, c"entry")
+            provide { std.mem.Arena } { G.value(entry, z(input)) }
+            submit(win, entry)
+            return
+        }
+        if desired == "login" {
+            show_settings(win, "")
+            return
+        }
         if account_card(desired) && desired != "channel" {
             show_account(win, desired, "", "")
             return

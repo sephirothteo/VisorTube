@@ -263,7 +263,10 @@ priv fn start(spanish: bool, initial: str, thumbs: bool, preferred: str, persona
     G.present(win)
     let entry = G.get(win, c"entry")
     let _focused = G.focus(entry)
-    if !personal.is_empty() {
+    if restore_session(win, personal) {
+        // Explicit searches and links still take precedence over the feed.
+        if personal.is_empty() && !initial.is_empty() { remember(win, c"startup-input", initial) }
+    } else if !personal.is_empty() {
         show_settings(win, personal)
     } else if !initial.is_empty() {
         provide { std.mem.Arena } { G.value(entry, z(initial)) }
@@ -288,7 +291,7 @@ pub fn main() fails { std.sys.IoError } {
         let preferred = std.sys.Env.var("VISORTUBE_BROWSER") ?? ""
         let initial = std.text.join(argv, " ")
         if initial == "--version" {
-            std.sys.Stdio.write_out("VisorTube 0.4.0\n")?
+            std.sys.Stdio.write_out("VisorTube 0.5.0\n")?
             return
         }
         if initial == "--help" || initial == "-h" {

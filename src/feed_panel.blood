@@ -92,6 +92,7 @@ fn feed_error(win: u64, reason: str) needs { G } {
 
 fn apply_feed_plan(win: u64, run: u64, plan: FeedPlan) needs { G } {
     if plan.ready {
+        G.put(win, c"refresh-tried", 0)
         G.put(win, c"feed-run", 0)
         busy(win, false)
         render_feed(win, plan)
@@ -126,8 +127,8 @@ pub fn feed_response(session: u64, result: u64, msg: u64) needs { G } {
     if G.get(win, c"closed") != 0 || G.get(win, c"feed-run") != run || !connected(win) { return }
     let status = G.status(msg)
     if status == 401 {
-        sign_out(win)
-        note(win, tr(win, "Google ha cerrado la sesión. Vuelve a conectar.", "Google ended this session. Please reconnect."), true)
+        drop_feed(win)
+        retry_authorized(win, AccountQuery { view: "feed", key: "", page: "" })
         return
     }
     let body = if data != 0 && G.bytes_size(data) <= 2097152 { read_output(data) } else { "" }

@@ -196,15 +196,30 @@ async function check(browser, engine) {
   await page.waitForSelector("#account-dialog:not([open])", { state: "attached" });
   await page.evaluate(() => { window.late(); window.answer = "ok"; });
   assert.deepEqual(calls, []);
-  async function connect() {
-    await click("#connect");
+  async function connect(prompt = "select_account") {
+    if (!await page.locator("#account-dialog").isVisible()) await click("#connect");
     await click("#authorize");
-    await shown("#rows .record:nth-child(5)");
-    assert.equal(await page.textContent("#library-title"), "Luz ☀");
-    assert.deepEqual(await page.evaluate(() => window.requested), [client, fakeScope, "select_account", false]);
-    assert.equal(await page.getAttribute("#source", "href"), "https://www.youtube.com/channel/UC1234567890123456789012");
+    await shown("#rows .record:first-child time");
+    assert.equal(await page.textContent("#library-title"), "Suscripciones");
+    assert.equal(await page.textContent("#connect span"), "Luz ☀");
+    assert.deepEqual(await page.evaluate(() => window.requested), [client, fakeScope, prompt, false]);
+    assert.deepEqual(await page.locator("#rows .record strong").allTextContents(), ["Último vídeo", "Primer vídeo"]);
   }
   await connect();
+  const afterLogin = calls.length;
+  await page.reload();
+  await shown("#account-dialog");
+  await shown("#choose-account");
+  assert.match(await page.textContent("#authorize"), /mis suscripciones/);
+  assert.equal(await page.evaluate(() => window.requested), undefined);
+  assert.equal(calls.length, afterLogin);
+  assert(!JSON.stringify(await ctx.storageState()).includes("synthetic"));
+  await connect("");
+  await click("#back-library");
+  await click('.grid [data-view="channel"]');
+  await shown("#rows .record:nth-child(5)");
+  assert.equal(await page.textContent("#library-title"), "Luz ☀");
+  assert.equal(await page.getAttribute("#source", "href"), "https://www.youtube.com/channel/UC1234567890123456789012");
   await click('#rows button:has-text("Mis vídeos")');
   await shown('#rows button:has-text("Video de prueba")');
   await click("#back-library");
@@ -284,10 +299,14 @@ async function check(browser, engine) {
   await click("#local-signout");
   assert(!(await page.textContent("body")).includes("Luz ☀"));
   assert.equal(await page.locator(".record").count(), 0);
+  await page.reload();
+  await page.waitForSelector('html[data-engine="blood"]');
+  assert(!await page.locator("#account-dialog").isVisible());
+  await click("#connect");
+  await page.locator("#resume-start").uncheck();
   await connect();
-  await click("#back-library");
   status = 403;
-  await click('.grid [data-view="subscriptions"]');
+  await click("#subscription-refresh");
   await shown('#rows button:has-text("Reintentar")');
   assert.match(await page.textContent("#collection-message"), /cuota/);
   status = 401;
@@ -300,6 +319,7 @@ async function check(browser, engine) {
   page.once("dialog", dialog => dialog.accept());
   await click("#disconnect");
   await page.waitForFunction(() => window.revoked);
+  assert.equal(await page.evaluate(() => localStorage.getItem("visortube.subscription-start")), "off");
   assert.match(await page.textContent("#message"), /Acceso retirado/);
   await click("summary");
   await Promise.all([page.waitForNavigation(), click(".language")]);

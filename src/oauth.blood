@@ -16,6 +16,7 @@ struct DesktopClient {
 
 struct Grant {
     token: str
+    refresh: str
     lifetime: u32
 }
 
@@ -51,14 +52,15 @@ fn redirect_uri(port: i32) -> str {
     "http://127.0.0.1:$port/"
 }
 
-fn authorization(id: str, port: i32, state: str, verifier: str) -> str {
+fn authorization(id: str, port: i32, state: str, verifier: str, persist: bool) -> str {
     let callback = redirect_uri(port)
     if callback.is_empty() || !valid_client(id) || state.len() != 43 || verifier.len() != 43 ||
         !media_key(state) || !media_key(verifier) || state == verifier { return "" }
     let back = escaped(callback)
     let proof = challenge(verifier)
     let scope = escaped(YOUTUBE_READ)
-    "$AUTHORIZE_ENDPOINT?client_id=$id&redirect_uri=$back&response_type=code&scope=$scope&state=$state&code_challenge=$proof&code_challenge_method=S256&access_type=online&prompt=select_account"
+    let access = if persist { "offline&prompt=consent%20select_account" } else { "online&prompt=select_account" }
+    "$AUTHORIZE_ENDPOINT?client_id=$id&redirect_uri=$back&response_type=code&scope=$scope&state=$state&code_challenge=$proof&code_challenge_method=S256&access_type=$access"
 }
 
 fn exchange_body(client: DesktopClient, port: i32, code: str, verifier: str) -> str {
@@ -68,10 +70,31 @@ fn exchange_body(client: DesktopClient, port: i32, code: str, verifier: str) -> 
     let id = client.id.clone()
     let grant = escaped(code)
     let form = "client_id=$id&code=$grant&code_verifier=$verifier&redirect_uri=$back&grant_type=authorization_code"
+    add_client_secret(client, mut form)
+    form
+}
+
+fn add_client_secret(client: DesktopClient, mut form: str) {
     if !client.secret.is_empty() {
         form.push("&client_secret=")
         std.url.encode_component(mut form, client.secret)
     }
+}
+
+fn valid_credential(value: str) -> bool {
+    if value.is_empty() || value.len() > 16384 { return false }
+    for ch in value.chars() {
+        if ch < 33 || ch > 126 { return false }
+    }
+    true
+}
+
+fn renewal_body(client: DesktopClient, refresh: str) -> str {
+    if !valid_client(client.id) || !valid_credential(refresh) { return "" }
+    let id = client.id.clone()
+    let value = escaped(refresh)
+    let form = "client_id=$id&grant_type=refresh_token&refresh_token=$value"
+    add_client_secret(client, mut form)
     form
 }
 
@@ -86,9 +109,10 @@ fn read_grant(data: str) -> Option<Grant> fails { std.json.Bad } {
         if scope.trim() != YOUTUBE_READ { return .None }
     }
     let token = field_text(obj, "access_token")?
-    if token.is_empty() || token.len() > 16384 { return .None }
-    for ch in token.chars() {
-        if ch < 33 || ch > 126 { return .None }
-    }
-    .Some(Grant { token, lifetime: lifetime.to_u32() })
+    if !valid_credential(token) { return .None }
+    let refresh = if obj.opt_str("refresh_token")? is .Some(value) {
+        if !valid_credential(value) { return .None }
+        value.clone()
+    } else { "" }
+    .Some(Grant { token, refresh, lifetime: lifetime.to_u32() })
 }

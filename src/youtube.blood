@@ -90,7 +90,7 @@ fn stored(obj: u64, key: std.ffi.CStr) -> str needs { G } {
     ""
 }
 
-// The only persisted setting is a choice of player, never identity or history.
+// Shared directory for preferences, the optional client configuration and a non-secret keyring reference.
 fn player_dir() -> str needs { G } {
     let dir = G.config_dir().to_str() ?? ""
     if !dir.starts_with("/") { return "" }

@@ -139,6 +139,11 @@ extern service G {
     fn toggle_set(button: u64, active: i32) = "gtk_toggle_button_set_active"
     fn active(button: u64) -> i32 = "gtk_toggle_button_get_active"
 
+    fn checkbox(text: std.ffi.CStr) -> u64 = "gtk_check_button_new_with_label"
+    fn check_label(button: u64, text: std.ffi.CStr) = "gtk_check_button_set_label"
+    fn check_set(button: u64, active: i32) = "gtk_check_button_set_active"
+    fn checked(button: u64) -> i32 = "gtk_check_button_get_active"
+
     fn spawn(@ptr args: [u64], flags: i32, err: u64) -> u64 = "g_subprocess_newv"
     fn capture(p: u64, input: u64, cancel: u64, callback: u64, data: u64) = "g_subprocess_communicate_async"
     fn collected(p: u64, result: u64, @ptr mut out: [u64], err_out: u64, err: u64) -> i32 = "g_subprocess_communicate_finish"
@@ -167,6 +172,8 @@ extern service G {
     fn entropy(@ptr mut buffer: [u8], size: u64) -> i32 = "getentropy"
     fn file(path: std.ffi.CStr) -> u64 = "g_file_new_for_path"
     fn file_bytes(file: u64, cancel: u64, tag: u64, err: u64) -> u64 = "g_file_load_bytes"
+    fn write_private(path: std.ffi.CStr, data: std.ffi.CStr, length: i64, flags: i32, mode: i32, err: u64) -> i32 = "g_file_set_contents_full"
+    fn unlink(path: std.ffi.CStr) -> i32 = "g_unlink"
     fn max_chars(label: u64, count: i32) = "gtk_label_set_max_width_chars"
     fn button_allowed(widget: u64, allowed: i32) = "gtk_widget_set_sensitive"
     fn server_type() -> u64 = "soup_server_get_type"
@@ -193,6 +200,26 @@ extern service G {
     fn make_bytes(text: std.ffi.CStr, size: u64) -> u64 = "g_bytes_new"
     fn status(msg: u64) -> u32 = "soup_message_get_status"
 
+    @c_symbol("g_str_hash")
+    fn hash_fn() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("g_str_equal")
+    fn equal_fn() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    fn attrs(hash: u64, equal: u64, free_key: u64, free_value: u64) -> u64 = "g_hash_table_new_full"
+    fn insert_attr(table: u64, name: std.ffi.CStr, value: std.ffi.CStr) -> i32 = "g_hash_table_insert"
+    fn drop_attrs(table: u64) = "g_hash_table_unref"
+    fn secret_store(schema: u64, attrs: u64, collection: u64, label: std.ffi.CStr, password: std.ffi.CStr, cancel: u64, callback: u64, data: u64) = "secret_password_storev"
+    fn store_done(result: u64, err: u64) -> i32 = "secret_password_store_finish"
+    fn secret_lookup(schema: u64, attrs: u64, cancel: u64, callback: u64, data: u64) = "secret_password_lookupv"
+    fn lookup_done(result: u64, err: u64) -> Option<std.ffi.CStr> = "secret_password_lookup_finish"
+    fn secret_free(password: std.ffi.CStr) = "secret_password_free"
+    fn secret_clear(schema: u64, attrs: u64, cancel: u64, callback: u64, data: u64) = "secret_password_clearv"
+    fn clear_done(result: u64, err: u64) -> i32 = "secret_password_clear_finish"
+    @c_symbol("vt_keyring_stored")
+    fn keyring_stored_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("vt_keyring_loaded")
+    fn keyring_loaded_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("vt_keyring_cleared")
+    fn keyring_cleared_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
     @c_symbol("vt_oauth_return")
     fn oauth_return_fn() -> std.ffi.CFn<fn(u64, u64, std.ffi.CStr, u64, u64)>
     @c_symbol("vt_oauth_flushed")

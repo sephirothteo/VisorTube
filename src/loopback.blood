@@ -161,7 +161,7 @@ pub fn oauth_return(server: u64, msg: u64, path: std.ffi.CStr, query: u64, win: 
         return
     }
     note(win, tr(win, "Completando la conexión con Google…", "Finishing the Google connection…"), false)
-    account_request(win, AccountQuery { view: "exchange", key: "", page: "" }, form)
+    account_request(win, AccountQuery { view: "exchange", key: client.id.clone(), page: stored(server, c"persistence") }, form)
 }
 
 @c_fn("vt_oauth_timeout")
@@ -184,7 +184,9 @@ fn listen_for_google(win: u64, client: DesktopClient) needs { G } {
     let port = port_number(server)
     let state = nonce()
     let verifier = nonce()
-    let url = authorization(client.id, port, state, verifier)
+    let persist = G.checked(G.get(win, c"keep-login")) != 0
+    if persist { remember(server, c"persistence", "remember") }
+    let url = authorization(client.id, port, state, verifier, persist)
     if url.is_empty() {
         stop_listener(win)
         connection_error(win, tr(win, "No se pudo preparar la autorización.", "Could not prepare authorization."))

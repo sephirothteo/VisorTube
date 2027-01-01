@@ -55,12 +55,20 @@ function googleLibrary() {
   });
 }
 
-export function library({ tr, notify, online, go, playExternally, clearPlayer }) {
+export function library({ tr, notify, online, go, preference, remember, playExternally, clearPlayer }) {
   const client = find('meta[name="google-client-id"]').content;
   const connect = find("#connect");
   const anonymous = connect.querySelector("span").textContent;
   const dialog = find("#account-dialog");
   const authorize = find("#authorize");
+  const chooseAccount = find("#choose-account");
+  const shortcut = find("#resume-start");
+  // Only a UI preference survives reload. A user gesture starts Google.
+  const resume = () => client && !token && preference("subscription-start", "") === "on";
+  shortcut.checked = preference("subscription-start", "on") === "on";
+  shortcut.addEventListener("change", () => {
+    if (token || !shortcut.checked) remember("subscription-start", shortcut.checked ? "on" : "off");
+  });
   const status = find("#auth-status");
   const heading = find("#library-title");
   const libraryTitle = heading.textContent;
@@ -135,6 +143,7 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     forget(tr("Your session expired. Connect again.", "Tu sesión ha caducado. Vuelve a conectar."));
   }
   function signOut() {
+    remember("subscription-start", "off");
     forget(tr("Signed out of VisorTube. Your browser is still signed in to YouTube.",
       "Has cerrado sesión en VisorTube. Sigues conectado en YouTube en el navegador."));
   }
@@ -142,6 +151,7 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     if (!token || !online()) return;
     if (!window.confirm(tr("Remove VisorTube access to your Google account on all devices?",
       "¿Retirar el acceso de VisorTube a tu cuenta de Google en todos tus dispositivos?"))) return;
+    remember("subscription-start", "off");
     const grant = token;
     forget(tr("Removing access…", "Retirando el acceso…"));
     const id = attempt;
@@ -245,12 +255,16 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     return find('.grid a[data-view="' + view.type + '"]').href;
   }
 
-  function renderChannel(view, entry) {
+  function channelProfile(entry) {
     if (!channelID(entry?.id) || !entry.snippet?.title) throw new Error("channel");
+    return { id: entry.id, name: entry.snippet.title, uploads: entry.contentDetails?.relatedPlaylists?.uploads };
+  }
+
+  function renderChannel(view, entry) {
     const mine = view.type === "channel";
-    const name = entry.snippet.title;
-    const uploads = entry.contentDetails?.relatedPlaylists?.uploads;
-    if (mine) setProfile({ id: entry.id, name, uploads });
+    const user = channelProfile(entry);
+    const { name, uploads } = user;
+    if (mine) setProfile(user);
     heading.textContent = name;
     source.href = base + "channel/" + entry.id;
     record("profile", entry.snippet.customUrl || name, tr("Open channel on YouTube ↗", "Abrir canal en YouTube ↗"),
@@ -358,6 +372,11 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     heading.scrollIntoView({ block: "nearest" });
     try {
       if (videos) {
+        if (!profile?.id) {
+          const mine = await read("channel", "", "", ctrl);
+          if (ctrl !== request) return;
+          setProfile(channelProfile(mine.items[0]));
+        }
         await showVideos(view, ctrl);
         return;
       }
@@ -380,7 +399,7 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     }
   }
 
-  function start() {
+  function start(selectAccount) {
     if (!client || !navigator.onLine || !window.google?.accounts?.oauth2) {
       status.textContent = tr("Check your connection and try again.", "Comprueba la conexión e inténtalo de nuevo.");
       return;
@@ -391,17 +410,17 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
       if (attempt !== id || !dialog.open) return;
       clearTimeout(attemptTimer);
       ++attempt;
-      authorize.disabled = false;
+      authorize.disabled = chooseAccount.disabled = false;
       status.textContent = message;
     };
     const cancelled = tr("Connection cancelled. Try again when ready.", "Conexión cancelada. Puedes volver a intentarlo.");
     const blocked = tr("Allow pop-ups for VisorTube and try again.", "Permite las ventanas emergentes de VisorTube y vuelve a intentarlo.");
-    authorize.disabled = true;
+    authorize.disabled = chooseAccount.disabled = true;
     status.textContent = tr("Choose an account in Google…", "Elige una cuenta en Google…");
     attemptTimer = setTimeout(() => fail(tr("Connection timed out. Try again.", "Se agotó el tiempo. Vuelve a intentarlo.")), 180000);
     try {
       const flow = oauth.initTokenClient({
-        client_id: client, scope, include_granted_scopes: false, prompt: "select_account",
+        client_id: client, scope, include_granted_scopes: false, prompt: selectAccount ? "select_account" : "",
         error_callback: error => fail(error?.type === "popup_closed" ? cancelled : blocked),
         callback: response => {
           if (id !== attempt || !dialog.open) return;
@@ -412,10 +431,11 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
               "No se concedió el acceso de lectura a YouTube. Prueba con otra cuenta o cancela."));
           }
           forget("");
+          remember("subscription-start", shortcut.checked ? "on" : "off");
           token = response.access_token;
           setProfile({ name: tr("Account", "Cuenta") });
           timer = setTimeout(expired, Math.min(86400, seconds) * 1000);
-          show({ type: "channel" });
+          show({ type: "subscriptions" });
         },
       });
       flow.requestAccessToken();
@@ -429,9 +449,12 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
       "VisorTube reads your channel, subscriptions, playlists and likes from YouTube. Access ends when this tab closes or the session expires. Choose an authorized test account. VisorTube cannot change your account.",
       "VisorTube lee tu canal, suscripciones, listas y vídeos que te gustan en YouTube. El acceso dura hasta que cierres la pestaña o caduque la sesión. Elige la cuenta de prueba autorizada. VisorTube no puede modificar tu cuenta.");
     for (const selector of ["#local-signout", "#disconnect", "#permissions"]) find(selector).hidden = !token;
-    authorize.textContent = token ? tr("Switch account", "Cambiar cuenta") : tr("Continue with Google", "Continuar con Google");
+    find("#resume-option").hidden = !client;
+    chooseAccount.hidden = !resume();
+    authorize.textContent = resume() ? tr("Open my subscriptions with Google", "Abrir mis suscripciones con Google") :
+      token ? tr("Switch account", "Cambiar cuenta") : tr("Continue with Google", "Continuar con Google");
     authorize.hidden = !client;
-    authorize.disabled = true;
+    authorize.disabled = chooseAccount.disabled = true;
     status.textContent = "";
     dialog.showModal();
     if (!client) {
@@ -444,7 +467,7 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
       await googleLibrary();
       if (attempt !== id) return;
       if (!window.google?.accounts?.oauth2) throw new Error();
-      authorize.disabled = false;
+      authorize.disabled = chooseAccount.disabled = false;
       status.textContent = "";
       authorize.focus();
     } catch {
@@ -459,7 +482,8 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     clearTimeout(attemptTimer);
     status.textContent = "";
   });
-  authorize.addEventListener("click", start);
+  authorize.addEventListener("click", () => start(!resume()));
+  chooseAccount.addEventListener("click", () => start(true));
   connect.addEventListener("click", settings);
   find("#switch").addEventListener("click", settings);
   for (const id of ["#local-signout", "#signout"]) find(id).addEventListener("click", signOut);
@@ -509,5 +533,6 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     home();
     heading.focus();
   });
+  if (resume() && navigator.onLine) settings();
   return { browse, back() { if (current) returnToLibrary(); } };
 }

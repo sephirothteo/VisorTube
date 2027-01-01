@@ -24,7 +24,7 @@ test: build/cover.c
 
 test-ui: $(TARGET)
 	bash tests/desktop.sh "$(TARGET)"
-	timeout 90s dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -extension GLX -nolisten tcp' env BLOOD="$(BLOOD)" "$(PYTHON)" tests/account_flow.py
+	timeout 135s env BLOOD="$(BLOOD)" "$(PYTHON)" tests/account_flow.py
 
 install: $(TARGET)
 	install -Dm755 "$(TARGET)" "$(DESTDIR)$(PREFIX)/bin/visortube"

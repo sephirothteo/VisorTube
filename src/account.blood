@@ -1,15 +1,16 @@
 namespace visortube
 
 fn connected(win: u64) -> bool needs { G } {
-    G.get(win, c"grant-expiry") != 0
+    G.get(win, c"bearer") != 0
 }
 
 fn account_pending(win: u64) -> bool needs { G } {
-    G.get(win, c"oauth-server") != 0 || G.get(win, c"account-request") != 0 || G.get(win, c"feed-run") != 0
+    G.get(win, c"key-task") != 0 || G.get(win, c"oauth-server") != 0 || G.get(win, c"account-request") != 0 || G.get(win, c"feed-run") != 0
 }
 
 fn stop_account_request(win: u64) needs { G } {
     stop_listener(win)
+    stop_keyring(win)
     if G.get(win, c"feed-run") != 0 { drop_feed(win) }
     let msg = G.get(win, c"account-request")
     if msg != 0 {
@@ -22,25 +23,19 @@ fn forget_account(win: u64) needs { G } {
     stop_account_request(win)
     drop_feed(win)
     clear_alarm(win, c"grant-expiry")
-    for key in [c"bearer", c"identity", c"uploads", c"my-channel", c"view", c"view-key",
-        c"view-token", c"prev-token", c"next-token", c"after-login"] {
+    for key in [c"bearer", c"renewal", c"oauth-client", c"saved-slot", c"refresh-tried", c"want-save",
+        c"resume-view", c"resume-key", c"resume-page", c"identity", c"uploads", c"my-channel", c"view", c"view-key",
+        c"view-token", c"prev-token", c"next-token", c"after-login", c"startup-input"] {
         G.put(win, key, 0)
     }
 }
 
 fn sign_out(win: u64) needs { G } {
+    forget_saved(win)
     forget_account(win)
     home(win)
     update_identity(win)
     note(win, tr(win, "Sesión cerrada en VisorTube. Tu navegador mantiene su cuenta.", "Signed out of VisorTube. Your browser stays signed in."), false)
-}
-
-@c_fn("vt_grant_expired")
-pub fn grant_expired(win: u64) -> i32 needs { G } {
-    G.put(win, c"grant-expiry", 0)
-    sign_out(win)
-    note(win, tr(win, "La sesión ha caducado. Vuelve a conectar tu cuenta.", "Session expired. Connect your account again."), true)
-    0
 }
 
 fn connection_error(win: u64, message: str) needs { G } {
@@ -68,18 +63,6 @@ fn failure_text(win: u64, reason: str) -> str needs { G } {
     }
 }
 
-fn accept_grant(win: u64, grant: Grant) needs { G } {
-    let desired = stored(win, c"after-login")
-    // Keep an existing session intact until the new grant is validated.
-    sign_out(win)
-    remember(win, c"after-login", desired)
-    remember(win, c"bearer", grant.token)
-    let alarm = G.timer(grant.lifetime, G.grant_expired_fn().raw(), win)
-    G.put(win, c"grant-expiry", alarm.to_u64())
-    update_identity(win)
-    show_account(win, "channel", "", "")
-}
-
 @c_fn("vt_account_response")
 pub fn account_response(session: u64, result: u64, msg: u64) needs { G } {
     let win = G.get(msg, c"owner")
@@ -105,10 +88,14 @@ pub fn account_response(session: u64, result: u64, msg: u64) needs { G } {
         }
         return
     }
+    if view == "renew" {
+        renewal_response(win, status, body)
+        return
+    }
     if view == "exchange" {
         if status == 200 {
             if (read_grant(body) ?? .None) is .Some(grant) {
-                accept_grant(win, grant)
+                accept_grant(win, grant, stored(msg, c"key"), stored(msg, c"page-token") == "remember")
                 return
             }
         }
@@ -129,10 +116,10 @@ pub fn account_response(session: u64, result: u64, msg: u64) needs { G } {
     }
     if !connected(win) { return }
     if status == 401 {
-        sign_out(win)
-        note(win, tr(win, "Google ha cerrado la sesión. Vuelve a conectar.", "Google ended this session. Please reconnect."), true)
+        retry_authorized(win, AccountQuery { view, key: stored(msg, c"key"), page: stored(msg, c"page-token") })
         return
     }
+    G.put(win, c"refresh-tried", 0)
     if status == 200 {
         if (api_page(view, body) ?? .None) is .Some(page) {
             populate_account(win, view, stored(msg, c"key"), stored(msg, c"page-token"), page)
@@ -166,11 +153,11 @@ fn account_request(win: u64, query: AccountQuery, form: str) needs { G } {
     let key = query.key.clone()
     let page = query.page.clone()
     let endpoint = match view {
-        "exchange" => EXCHANGE_ENDPOINT,
+        "exchange" | "renew" => EXCHANGE_ENDPOINT,
         "revoke" => REVOKE_ENDPOINT,
         _ => api_url(view, key, page),
     }
-    let post = view == "exchange" || view == "revoke"
+    let post = view == "exchange" || view == "renew" || view == "revoke"
     if endpoint.is_empty() || post != !form.is_empty() || (!post && !connected(win)) {
         connection_error(win, failure_text(win, ""))
         return
@@ -202,7 +189,8 @@ fn account_request(win: u64, query: AccountQuery, form: str) needs { G } {
 
 fn revoke_access(win: u64) needs { G } {
     if !connected(win) { return }
-    let token = escaped(stored(win, c"bearer"))
+    let key = if G.get(win, c"renewal") != 0 { c"renewal" } else { c"bearer" }
+    let token = escaped(stored(win, key))
     sign_out(win)
     note(win, tr(win, "Retirando el acceso de Google…", "Removing Google access…"), false)
     account_request(win, AccountQuery { view: "revoke", key: "", page: "" }, "token=$token")

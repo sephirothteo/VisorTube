@@ -166,7 +166,7 @@ find("#copy").addEventListener("click", async () => {
   }
 });
 
-const account = library({ tr, notify, online, go,
+const account = library({ tr, notify, online, go, preference, remember,
   playExternally: () => external,
   clearPlayer() {
     if (consent.open) consent.close();

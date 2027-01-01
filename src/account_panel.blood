@@ -27,7 +27,31 @@ fn update_identity(win: u64) needs { G } {
     display(G.get(win, c"players"), !active)
     display(G.get(win, c"player-heading"), !active)
     display(G.get(win, c"account-footer"), active)
-    display(G.get(win, c"signout"), active)
+    let saved = G.get(win, c"saved-slot") != 0
+    display(G.get(win, c"signout"), active || saved)
+    display(G.get(win, c"retry-session"), !active && saved)
+    let session = if saved {
+        tr(win, "Sesión guardada en el llavero del sistema. Cierra sesión para borrarla.",
+            "Session saved in your system keyring. Sign out to remove it.")
+    } else if active && G.get(win, c"want-save") != 0 {
+        tr(win, "Solo esta ventana. Google o el llavero no permitieron guardar la sesión.",
+            "This window only. Google or the keyring did not allow saving this session.")
+    } else if active {
+        tr(win, "Esta sesión termina al cerrar la ventana.", "This session ends when the window closes.")
+    } else {
+        tr(win, "Si guardas la sesión, VisorTube usará el llavero del sistema y abrirá tus suscripciones.",
+            "If you stay signed in, VisorTube uses your system keyring and opens your subscriptions.")
+    }
+    set_text(G.get(win, c"session-status"), session)
+    let label = if active || saved {
+        tr(win, "Recordar la próxima cuenta que conecte", "Remember the next account I connect")
+    } else {
+        tr(win, "Mantener la sesión iniciada en este equipo", "Stay signed in on this device")
+    }
+    provide { std.mem.Arena } { G.check_label(G.get(win, c"keep-login"), z(label)) }
+    let footer = if saved { tr(win, "YouTube  ·  Solo lectura", "YouTube  ·  Read only") }
+        else { tr(win, "Solo lectura  ·  Sesión temporal", "Read only  ·  Temporary session") }
+    set_text(G.get(win, c"account-footer"), footer)
     display(G.get(win, c"review-revoke"), active)
     display(G.get(win, c"switch-youtube"), !active)
     display(G.get(win, c"switch-app"), active)
@@ -54,8 +78,8 @@ fn account_controls(win: u64) -> u64 needs { G } {
     G.put(win, c"account-name", heading)
     G.append(outer, heading)
     let intro = paragraph(tr(win,
-        "VisorTube usa la API de YouTube para mostrar tu canal, suscripciones, listas y vídeos que te gustan. El acceso es de solo lectura y termina al cerrar la app o caducar la sesión.",
-        "VisorTube uses the YouTube API to show your channel, subscriptions, playlists and liked videos. Access is read-only and ends when the app closes or the session expires."))
+        "VisorTube usa la API de YouTube para mostrar tu canal, suscripciones, listas y vídeos que te gustan. El acceso es de solo lectura.",
+        "VisorTube uses the YouTube API to show your channel, subscriptions, playlists and liked videos. Access is read-only."))
     G.append(outer, intro)
     let info = paragraph(tr(win,
         "Al continuar aceptas la política de privacidad y las condiciones de YouTube. Elige la cuenta de prueba autorizada en Google.",
@@ -65,6 +89,17 @@ fn account_controls(win: u64) -> u64 needs { G } {
     item(win, links, "policy", c"changes-prevent-symbolic", "Privacidad", "Privacy policy")
     item(win, links, "terms", c"tab-new-symbolic", "Condiciones de YouTube", "YouTube terms")
     G.append(outer, links)
+    let status = paragraph("")
+    G.put(win, c"session-status", status)
+    G.append(outer, status)
+    let retry = link_button(win, "retry-session", c"view-refresh-symbolic",
+        tr(win, "Reintentar con la cuenta guardada", "Retry saved account"), c"quiet")
+    G.put(win, c"retry-session", retry)
+    G.append(outer, retry)
+    let keep = G.checkbox(c"")
+    G.check_set(keep, 1)
+    G.put(win, c"keep-login", keep)
+    G.append(outer, keep)
     let allow = G.button(c"")
     G.style(allow, c"authorize")
     G.halign(allow, 1)
@@ -109,7 +144,8 @@ fn show_settings(win: u64, desired: str) needs { G } {
     let configured = local_client() is .Some(_)
     G.button_allowed(allow, if configured { 1 } else { 0 })
     if configured {
-        let _focused = G.focus(allow)
+        let retry = !connected(win) && G.get(win, c"saved-slot") != 0
+        let _focused = G.focus(if retry { G.get(win, c"retry-session") } else { allow })
     } else {
         note(win, tr(win, "Comprueba el archivo google-desktop.json de VisorTube.", "Check the VisorTube google-desktop.json file."), true)
     }
@@ -129,6 +165,12 @@ fn signed_action(win: u64, name: str) -> bool needs { G } {
     match name {
         "login" | "cancel-revoke" => show_settings(win, ""),
         "authorize" => start_connection(win),
+        "retry-session" => {
+            if !account_pending(win) && !connected(win) && !restore_session(win, stored(win, c"after-login")) {
+                show_settings(win, "")
+                connection_error(win, tr(win, "Vuelve a conectar tu cuenta.", "Please reconnect your account."))
+            }
+        },
         "signout" => sign_out(win),
         "review-revoke" => {
             if connected(win) {

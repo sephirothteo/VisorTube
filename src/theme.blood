@@ -83,6 +83,8 @@ fn apply_theme() needs { G } {
         .body .account-panel .explanation { color: #decec1; font-size: 15px; }
         .body .account-panel .menu-item { color: #ffad86; padding: 7px; }
         .body .account-panel .menu-item:hover { background: #412f22; }
+        .body .account-panel checkbutton { color: #fff0e3; font-weight: 600; }
+        .body .account-panel checkbutton check:checked { color: #21120a; background: #ff9064; border-color: #ff9064; }
         .body .account-panel button.authorize { background: #ff7043; color: #21120a; font-weight: 750; padding: 12px 21px; }
         .body .account-panel button.authorize:hover { background: #ff9064; }
         .body .account-panel button.authorize:disabled { background: #58372c; color: #c8af9f; }

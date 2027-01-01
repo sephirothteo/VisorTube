@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess as sp
+import sys
 from tempfile import TemporaryDirectory
 import threading
 import time
@@ -24,6 +25,8 @@ OTHER_UPLOADS = "UUabcdefghijklmnopqrstuv"
 RECENT = "aaaaaa11111"
 EARLIER = "bbbbbb22222"
 FRESH = "cccccc33333"
+RENEW = "synthetic/refresh+test="
+ROTATED = "synthetic/rotated+test="
 
 
 class FakeAPI(BaseHTTPRequestHandler):
@@ -44,18 +47,40 @@ class FakeAPI(BaseHTTPRequestHandler):
             form = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
             assert "Authorization" not in self.headers
             if self.path == "/revoke":
-                assert form == {"token": ["synthetic"]}
+                assert form == {"token": [self.server.refresh or self.server.bearer]}
                 self.send_data({})
+                self.server.calls.append(self.path)
+                return
+            assert self.path == "/token" and form["client_id"] == [CLIENT]
+            assert form.get("client_secret") == ["fixture+value"]
+            response = {"token_type": "Bearer", "expires_in": 600, "scope": SCOPE}
+            if form["grant_type"] == ["refresh_token"]:
+                assert set(form) == {"client_id", "client_secret", "grant_type", "refresh_token"}
+                assert form["refresh_token"] == [self.server.refresh]
+                mode, self.server.renew = self.server.renew, "normal"
+                self.server.calls.append("renew")
+                if mode == "expired":
+                    self.send_data({"error": "invalid_grant"}, 400)
+                    return
+                if mode == "offline":
+                    self.send_data({"error": "temporarily_unavailable"}, 503)
+                    return
+                if mode == "rotate":
+                    response["refresh_token"] = self.server.refresh = ROTATED
+                self.server.bearer = "synthetic-renewed-" + str(self.server.calls.count("renew"))
             else:
-                assert self.path == "/token" and form["client_id"] == [CLIENT]
                 assert form["grant_type"] == ["authorization_code"]
                 assert form["code"] == ["only/a+test"]
                 assert form["redirect_uri"] == self.server.auth["redirect_uri"]
-                assert form.get("client_secret") == ["fixture+value"]
                 proof = hashlib.sha256(form["code_verifier"][0].encode("ascii")).digest()
                 assert base64.urlsafe_b64encode(proof).decode().rstrip("=") == self.server.auth["code_challenge"][0]
-                self.send_data({"access_token": "synthetic", "token_type": "Bearer", "expires_in": 600, "scope": SCOPE})
-            self.server.calls.append(self.path)
+                self.server.bearer = "synthetic"
+                self.server.refresh = None
+                if self.server.auth["access_type"] == ["offline"] and self.server.issue_refresh:
+                    response["refresh_token"] = self.server.refresh = RENEW
+                response["expires_in"] = self.server.lifetime
+                self.server.calls.append(self.path)
+            self.send_data({**response, "access_token": self.server.bearer})
         except Exception as error:
             self.server.errors.append(error)
             self.send_data({}, status=400)
@@ -64,11 +89,12 @@ class FakeAPI(BaseHTTPRequestHandler):
         try:
             uri = urlsplit(self.path)
             assert uri.path.startswith("/youtube/v3/") and "synthetic" not in self.path
-            assert self.headers.get("Authorization") == "Bearer synthetic"
+            assert self.headers.get("Authorization") == "Bearer " + self.server.bearer
             assert "Cookie" not in self.headers and "Referer" not in self.headers
             kind = uri.path.split("/")[-1]
             args = parse_qs(uri.query)
             if self.server.expire:
+                self.server.expire = False
                 self.send_data({}, 401)
                 self.server.calls.append("expired")
                 return
@@ -161,12 +187,14 @@ def private_test_binary(folder, port):
 
 
 def exercise(root, server):
-    private_test_binary(root, server.server_port)
+    # Blood keeps its object cache outside the checkout.
+    checkout = root / "checkout"
+    checkout.mkdir()
+    private_test_binary(checkout, server.server_port)
     fake_config = root / "config" / "visortube"
     fake_config.mkdir(parents=True)
     (fake_config / "google-desktop.json").write_text(json.dumps({
         "installed": {"client_id": CLIENT, "client_secret": "fixture+value"}}))
-    (root / "home").mkdir()
     (root / "bin").mkdir()
     log = root / "app.log"
     opened = root / "opened"
@@ -186,8 +214,7 @@ def exercise(root, server):
            "VISORTUBE_THUMBNAILS": "0", "GDK_BACKEND": "x11", "GDK_SCALE": "1", "GTK_A11Y": "none",
            "GSK_RENDERER": "cairo", "LANG": "C.UTF-8", "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
     env.pop("WAYLAND_DISPLAY", None)
-    with log.open("w") as stream:
-        app = sp.Popen([str(root / "test-app"), "--open", "login"], env=env, stdout=stream, stderr=stream)
+    app = None
 
     def until(check, label):
         start = time.monotonic()
@@ -216,8 +243,43 @@ def exercise(root, server):
     def urls():
         return opened.read_text().splitlines() if opened.exists() else []
 
-    def authorize():
+    def launch(*args, keyring=True):
+        nonlocal app
+        if app:
+            keys("ctrl+q")
+            assert app.wait(timeout=5) == 0
+        server.calls.clear()
+        with log.open("a") as stream:
+            launch_env = env.copy()
+            if not keyring:
+                launch_env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={root}/unavailable"
+            app = sp.Popen([str(checkout / "test-app"), *args], env=launch_env, stdout=stream, stderr=stream)
+        win = x("search", "--sync", "--onlyvisible", "--name", "^VisorTube$").splitlines()[0]
+        x("windowfocus", win)
+        time.sleep(.35)
+
+    def marker():
+        files = list(fake_config.glob("session-*"))
+        assert len(files) == 1
+        path = files[0]
+        assert path.stat().st_mode & 0o777 == 0o600
+        slot = path.read_text()
+        assert len(slot) == 43 and "synthetic" not in slot and "Sample" not in slot
+        return slot
+
+    def lookup(slot):
+        result = sp.run(["secret-tool", "lookup", "application", "VisorTube", "oauth-client", CLIENT,
+                         "session-id", slot], capture_output=True, timeout=5)
+        assert not result.stderr and result.returncode in (0, 1)
+        return result.stdout.decode().rstrip()
+
+    def cleared(slot):
+        until(lambda: not list(fake_config.glob("session-*")) and not lookup(slot), "keyring deletion")
+
+    def authorize(remember=True, deny=False):
         count = len(urls())
+        if not remember:
+            keys("shift+Tab", "space", "Tab")
         keys("Return")
         until(lambda: len(urls()) > count, "browser")
         link = urlsplit(urls()[-1])
@@ -225,11 +287,14 @@ def exercise(root, server):
         auth = server.auth = parse_qs(link.query)
         assert auth["scope"] == [SCOPE] and auth["client_id"] == [CLIENT]
         assert auth["code_challenge_method"] == ["S256"]
+        assert auth["access_type"] == (["offline"] if remember else ["online"])
+        assert auth["prompt"] == (["consent select_account"] if remember else ["select_account"])
         assert "client_secret" not in auth and "code_verifier" not in auth
         redirect = urlsplit(auth["redirect_uri"][0])
         assert redirect.hostname == "127.0.0.1" and redirect.scheme == "http" and redirect.port
         connection = HTTPConnection("127.0.0.1", redirect.port, timeout=4)
-        connection.request("GET", "/?" + urlencode({"state": auth["state"][0], "code": "only/a+test"}))
+        answer = {"error": "access_denied"} if deny else {"code": "only/a+test"}
+        connection.request("GET", "/?" + urlencode({"state": auth["state"][0], **answer}))
         response = connection.getresponse()
         html = response.read()
         assert response.status == 200 and b"VisorTube" in html
@@ -237,15 +302,10 @@ def exercise(root, server):
         connection.close()
 
     try:
-        win = x("search", "--sync", "--onlyvisible", "--name", "^VisorTube$").splitlines()[0]
-        x("windowfocus", win)
-        time.sleep(.35)
+        launch("--open", "login")
         assert not urls()
         authorize()
         called("mine")
-        keys("ctrl+l", "Down", "Down", "Return")
-        called(UPLOADS)
-        keys("ctrl+s")
         called("earlier")
         called("recent")
         called("more subscriptions")
@@ -253,6 +313,12 @@ def exercise(root, server):
         until(lambda: urls()[-1].endswith("watch?v=" + RECENT), "newest upload first")
         keys("ctrl+l", "Down", "Down", "Return")
         until(lambda: urls()[-1].endswith("watch?v=" + EARLIER), "older upload second")
+        first_slot = marker()
+        assert lookup(first_slot) == RENEW
+        keys("ctrl+m")
+        called("mine", 2)
+        keys("ctrl+l", "Down", "Down", "Return")
+        called(UPLOADS)
         keys("ctrl+shift+s")
         called("subscriptions", 2)
         keys("ctrl+l", "Down", "Return")
@@ -276,66 +342,200 @@ def exercise(root, server):
         until(lambda: "--app=https://www.youtube.com/watch?v=" + VIDEO in urls(), "official playback")
         enter("birds & sky")
         called("search")
+        # Normal reopen, no browser interaction. Google returns no new
+        # refresh token. The original must still work on the next launch.
+        count = len(urls())
+        launch()
+        called("renew")
+        called("earlier")
+        called("recent")
+        assert server.calls[:3] == ["renew", "mine", "subscriptions"]
+        assert len(urls()) == count and marker() == first_slot
+        keys("ctrl+l", "Down", "Return")
+        until(lambda: len(urls()) == count + 1 and urls()[-1].endswith("watch?v=" + FRESH), "latest on reopen")
+        launch("birds & sky")
+        called("search")
+        assert server.calls == ["renew", "mine", "search"]
+        # A change in the configured client must not disclose a stored
+        # refresh token to another OAuth client, or discard the original.
+        config = fake_config / "google-desktop.json"
+        original = config.read_text()
+        config.write_text(original.replace(CLIENT, "102-other.apps.googleusercontent.com"))
+        launch()
+        assert not server.calls and marker() == first_slot
+        config.write_text(original)
+        # A temporarily inaccessible keyring must leave the saved slot intact.
+        launch(keyring=False)
+        assert not server.calls and marker() == first_slot and lookup(first_slot) == RENEW
+        server.renew = "rotate"
+        launch("--open", "channel")
+        called("mine")
+        assert server.calls == ["renew", "mine"]
+        slot = marker()
+        assert slot != first_slot and lookup(slot) == ROTATED and not lookup(first_slot)
         server.expire = True
+        keys("ctrl+s")
+        called("expired")
+        called("renew", 2)
+        called("recent")
+        called("earlier")
+        assert marker() == slot
+
+        # A temporary outage must not destroy the saved grant. Retrying
+        # from the account panel takes the user straight back to their feed.
+        server.renew = "offline"
+        launch()
+        called("renew")
+        assert marker() == slot and lookup(slot) == ROTATED
+        keys("Return")
+        called("renew", 2)
+        called("earlier")
+        server.expire = True
+        server.renew = "expired"
         keys("ctrl+m")
         called("expired")
+        called("renew", 3)
+        cleared(slot)
         keys("ctrl+s")
         until(lambda: "--app=https://www.youtube.com/feed/subscriptions" in urls(), "signed out")
-        server.expire = False
-        keys("ctrl+g")
-        time.sleep(.3)
-        authorize()
-        called("mine", 2)
+        assert sum("accounts.google.com" in url for url in urls()) == 1
+
+        # Discard late feed responses once a user signs out.
+        launch("--open", "login")
+        assert not server.calls
         server.resume.clear()
-        keys("ctrl+s")
+        authorize()
         called("pending", 2)
+        slot = marker()
         keys("ctrl+g")
         time.sleep(.3)
         keys("Tab", "Return")
         server.resume.set()
+        cleared(slot)
         keys("ctrl+s")
         until(lambda: urls().count("--app=https://www.youtube.com/feed/subscriptions") == 2, "manual sign out")
+        launch()
+        assert not server.calls
+        keys("ctrl+g")
+        time.sleep(.3)
+        server.lifetime = 2
+        authorize()
+        called("earlier")
+        called("renew")
+        assert server.calls.count("mine") == 1 and server.calls.count("lists") == 1
+        server.lifetime = 600
+        # A cancelled switch keeps the existing session. A successful
+        # switch installs a separate keyring item and forgets the old one.
+        old = marker()
+        launch("--open", "login")
+        called("mine")
+        authorize(deny=True)
+        assert marker() == old and lookup(old) == RENEW and "/token" not in server.calls
         keys("ctrl+g")
         time.sleep(.3)
         authorize()
-        called("mine", 3)
+        called("earlier")
+        slot = marker()
+        assert slot != old and not lookup(old) and lookup(slot) == RENEW
         keys("ctrl+g")
         time.sleep(.3)
         # Review focuses Cancel. Cancelling leaves the grant in place.
         keys("Tab", "Tab", "Return", "Return")
         keys("ctrl+s")
-        called("earlier", 3)
-        called("recent", 3)
-        assert server.calls.count("lists") == 4
-        assert "/revoke" not in server.calls
+        assert server.calls.count("lists") == 1 and "/revoke" not in server.calls
+        assert marker() == slot
         keys("ctrl+g")
         time.sleep(.3)
         keys("Tab", "Tab", "Return", "Tab", "Return")
         called("/revoke")
+        cleared(slot)
         keys("ctrl+s")
         until(lambda: urls().count("--app=https://www.youtube.com/feed/subscriptions") == 3, "revoke")
+        launch("--open", "login")
+        authorize(remember=False)
+        called("earlier")
+        assert not list(fake_config.glob("session-*"))
+        launch("--open", "login", keyring=False)
+        authorize()
+        called("earlier")
+        assert not list(fake_config.glob("session-*"))
+        server.issue_refresh = False
+        launch("--open", "login")
+        assert not server.calls
+        authorize()
+        called("earlier")
+        assert not list(fake_config.glob("session-*"))
+        launch()
+        assert not server.calls
         keys("ctrl+q")
         assert app.wait(timeout=5) == 0
         assert not server.errors and not (root / "unexpected").exists()
         assert "synthetic" not in opened.read_text() and "only/a+test" not in opened.read_text()
         assert list(fake_config.iterdir()) == [fake_config / "google-desktop.json"]
         assert not any(word in log.read_text() for word in ("CRITICAL", "panic", "synthetic", "fixture+value", "only/a+test"))
-        print("Desktop consent, PKCE, account views, newest subscriptions, refresh, official playback, expiry, sign-out and revocation passed")
+        print("Desktop PKCE, keyring, relaunch, latest subscriptions, renewal, rotation, retry, opt-out, sign-out and revocation passed")
     finally:
-        if app.poll() is None:
+        if app and app.poll() is None:
             app.terminate()
             app.wait(timeout=5)
 
 
+def isolated(root):
+    # No keyring, browser or desktop state from the host should be visible.
+    assert Path(os.environ["HOME"]) == root / "home"
+    assert Path(os.environ["XDG_RUNTIME_DIR"]) == root / "runtime"
+    assert os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    daemon = sp.Popen(["gnome-keyring-daemon", "--foreground", "--unlock", "--components=secrets"],
+                      stdin=sp.PIPE, stdout=sp.DEVNULL)
+    try:
+        daemon.stdin.write(b"temporary test keyring")
+        daemon.stdin.close()
+        for _ in range(100):
+            assert daemon.poll() is None
+            name = sp.check_output([
+                "gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
+                "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner",
+                "org.freedesktop.secrets"], timeout=4)
+            if b"true" in name:
+                break
+            time.sleep(.05)
+        else:
+            raise TimeoutError("Isolated keyring did not start")
+        with ThreadingHTTPServer(("127.0.0.1", 0), FakeAPI) as api:
+            api.calls, api.errors, api.expire, api.fresh = [], [], False, False
+            api.renew, api.lifetime, api.issue_refresh = "normal", 600, True
+            api.resume = threading.Event()
+            api.resume.set()
+            runner = threading.Thread(target=api.serve_forever, daemon=True)
+            runner.start()
+            try:
+                exercise(root, api)
+            finally:
+                api.shutdown()
+                runner.join()
+    finally:
+        if daemon.poll() is None:
+            daemon.terminate()
+            daemon.wait(timeout=5)
+
+
+def run_private():
+    with TemporaryDirectory(prefix="visortube-tests-") as directory:
+        root = Path(directory)
+        env = os.environ.copy()
+        for name in ("DBUS_SESSION_BUS_ADDRESS", "GNOME_KEYRING_CONTROL", "SECRET_BACKEND",
+                     "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
+            env.pop(name, None)
+        for key, folder in {"HOME": "home", "XDG_DATA_HOME": "data", "XDG_CONFIG_HOME": "config",
+                            "XDG_CACHE_HOME": "cache", "XDG_STATE_HOME": "state", "XDG_RUNTIME_DIR": "runtime"}.items():
+            (root / folder).mkdir(mode=0o700)
+            env[key] = str(root / folder)
+        sp.run(["dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x800x24 -extension GLX -nolisten tcp",
+                sys.executable, __file__, "--isolated", directory], env=env, check=True)
+
+
 if __name__ == "__main__":
-    with TemporaryDirectory(prefix="visortube-tests-") as directory, ThreadingHTTPServer(("127.0.0.1", 0), FakeAPI) as api:
-        api.calls, api.errors, api.expire, api.fresh = [], [], False, False
-        api.resume = threading.Event()
-        api.resume.set()
-        runner = threading.Thread(target=api.serve_forever, daemon=True)
-        runner.start()
-        try:
-            exercise(Path(directory), api)
-        finally:
-            api.shutdown()
-            runner.join()
+    if len(sys.argv) == 3 and sys.argv[1] == "--isolated":
+        isolated(Path(sys.argv[2]))
+    else:
+        run_private()

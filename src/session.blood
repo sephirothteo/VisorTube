@@ -1,0 +1,126 @@
+namespace visortube
+
+fn schedule_renewal(win: u64, seconds: u32) needs { G } {
+    clear_alarm(win, c"grant-expiry")
+    let alarm = G.timer(seconds, G.grant_expired_fn().raw(), win)
+    G.put(win, c"grant-expiry", alarm.to_u64())
+}
+
+fn set_access(win: u64, grant: Grant) needs { G } {
+    remember(win, c"bearer", grant.token)
+    let seconds = grant.lifetime
+    let early = G.get(win, c"renewal") != 0 && seconds > 120
+    schedule_renewal(win, if early { seconds - 60 } else { seconds })
+}
+
+fn expired_session(win: u64) needs { G } {
+    sign_out(win)
+    show_settings(win, "")
+    connection_error(win, tr(win, "La sesión ha caducado. Vuelve a conectar tu cuenta.", "Session expired. Connect your account again."))
+}
+
+@c_fn("vt_grant_expired")
+pub fn grant_expired(win: u64) -> i32 needs { G } {
+    G.put(win, c"grant-expiry", 0)
+    if G.get(win, c"renewal") == 0 {
+        expired_session(win)
+    } else if account_pending(win) {
+        schedule_renewal(win, 5)
+    } else {
+        renew_account(win, AccountQuery { view: "background", key: "", page: "" })
+    }
+    0
+}
+
+// Refresh in place. Only startup loads the profile and a landing page.
+// A rejected API request gets one retry, including its original page token.
+fn resume_account(win: u64) needs { G } {
+    let view = stored(win, c"resume-view")
+    let key = stored(win, c"resume-key")
+    let page = stored(win, c"resume-page")
+    for field in [c"resume-view", c"resume-key", c"resume-page"] { G.put(win, field, 0) }
+    update_identity(win)
+    if view == "startup" {
+        if stored(win, c"after-login").is_empty() { remember(win, c"after-login", "subscriptions") }
+        show_account(win, "channel", "", "")
+    } else if !view.is_empty() && view != "background" {
+        show_account(win, view, key, page)
+    }
+}
+
+fn accept_grant(win: u64, grant: Grant, client: str, persist: bool) needs { G } {
+    let desired = stored(win, c"after-login")
+    // Keep an existing session intact until the new grant is validated.
+    forget_saved(win)
+    forget_account(win)
+    home(win)
+    if desired != "login" { remember(win, c"after-login", desired) }
+    remember(win, c"resume-view", "startup")
+    remember(win, c"oauth-client", client)
+    if persist {
+        G.put(win, c"want-save", 1)
+        if !grant.refresh.is_empty() { remember(win, c"renewal", grant.refresh) }
+    }
+    set_access(win, grant)
+    if persist && !grant.refresh.is_empty() { store_renewal(win) }
+    else { resume_account(win) }
+}
+
+fn renewal_failed(win: u64) needs { G } {
+    // Network and server errors do not revoke an offline grant.
+    G.put(win, c"refresh-tried", 0)
+    if !connected(win) {
+        show_settings(win, stored(win, c"after-login"))
+    } else {
+        schedule_renewal(win, 60)
+    }
+    connection_error(win, tr(win, "No se pudo renovar la sesión. Revisa la conexión y vuelve a intentarlo.",
+        "Could not renew the session. Check your connection and try again."))
+}
+
+fn renew_account(win: u64, resume: AccountQuery) needs { G } {
+    let .Some(client) = local_client() else { renewal_failed(win); return }
+    let slot = stored(win, c"saved-slot")
+    if client.id != stored(win, c"oauth-client") || (!slot.is_empty() && saved_slot(client.id) != slot) {
+        expired_session(win)
+        return
+    }
+    let form = renewal_body(client, stored(win, c"renewal"))
+    if form.is_empty() { renewal_failed(win); return }
+    remember(win, c"resume-view", resume.view)
+    remember(win, c"resume-key", resume.key)
+    remember(win, c"resume-page", resume.page)
+    // Keep a fallback timer if navigation cancels a renewal.
+    if connected(win) { schedule_renewal(win, 60) }
+    account_request(win, AccountQuery { view: "renew", key: "", page: "" }, form)
+}
+
+fn retry_authorized(win: u64, query: AccountQuery) needs { G } {
+    if G.get(win, c"renewal") == 0 || G.get(win, c"refresh-tried") != 0 {
+        expired_session(win)
+        return
+    }
+    G.put(win, c"refresh-tried", 1)
+    renew_account(win, query)
+}
+
+fn renewal_response(win: u64, status: u32, body: str) needs { G } {
+    if status == 200 {
+        if (read_grant(body) ?? .None) is .Some(grant) {
+            set_access(win, grant)
+            // Google normally omits refresh_token during renewal. Keep the
+            // original unless the issuer explicitly supplies a new one.
+            if !grant.refresh.is_empty() && grant.refresh != stored(win, c"renewal") {
+                remember(win, c"renewal", grant.refresh)
+                if G.get(win, c"saved-slot") != 0 { store_renewal(win); return }
+            }
+            resume_account(win)
+            return
+        }
+    }
+    if status == 400 && (field_text(std.json.Cursor.new(body), "error") ?? "") == "invalid_grant" {
+        expired_session(win)
+    } else {
+        renewal_failed(win)
+    }
+}

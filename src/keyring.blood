@@ -1,0 +1,178 @@
+namespace visortube
+
+// One random, non-secret reference per client and configuration directory.
+// Anonymous launches never ask the desktop to unlock a keyring. An older
+// window cannot clear the reference to a newer sign-in.
+fn session_path(client: str) -> str needs { G } {
+    let dir = player_dir()
+    if dir.is_empty() || !valid_client(client) { return "" }
+    let id = challenge(client)
+    "$dir/session-$id"
+}
+
+fn saved_slot(client: str) -> str needs { G } {
+    let path = session_path(client)
+    if path.is_empty() { return "" }
+    let file = provide { std.mem.Arena } { G.file(z(path)) }
+    if file == 0 { return "" }
+    defer G.unref(file)
+    let bytes = G.file_bytes(file, 0, 0, 0)
+    if bytes == 0 { return "" }
+    defer G.bytes_drop(bytes)
+    if G.bytes_size(bytes) != 43 { return "" }
+    let slot = read_output(bytes)
+    if slot.len() == 43 && media_key(slot) { slot } else { "" }
+}
+
+fn save_slot(client: str, slot: str) -> bool needs { G } {
+    let path = session_path(client)
+    let dir = player_dir()
+    if path.is_empty() || slot.len() != 43 || !media_key(slot) { return false }
+    provide { std.mem.Arena } {
+        // G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_DURABLE, 0600.
+        G.make_dirs(z(dir), 448) == 0 && G.write_private(z(path), z(slot), 43, 3, 384, 0) != 0
+    }
+}
+
+fn key_attributes(client: str, slot: str) -> u64 needs { G } {
+    let attrs = G.attrs(G.hash_fn().raw(), G.equal_fn().raw(), G.free_fn().raw(), G.free_fn().raw())
+    provide { std.mem.Arena } {
+        let _app = G.insert_attr(attrs, G.dup_text(c"application"), G.dup_text(c"VisorTube"))
+        let _client = G.insert_attr(attrs, G.dup_text(c"oauth-client"), G.dup_text(z(client)))
+        let _session = G.insert_attr(attrs, G.dup_text(c"session-id"), G.dup_text(z(slot)))
+    }
+    attrs
+}
+
+@c_fn("vt_keyring_cleared")
+pub fn keyring_cleared(_source: u64, result: u64, win: u64) needs { G } {
+    defer G.unref(win)
+    let cleared = G.clear_done(result, 0)
+    if cleared == 0 && G.get(win, c"closed") == 0 && !connected(win) {
+        note(win, tr(win, "Comprueba la entrada de VisorTube en el llavero del sistema.", "Check the VisorTube entry in your system keyring."), true)
+    }
+}
+
+fn remove_secret(win: u64, client: str, slot: str) needs { G } {
+    if !valid_client(client) || slot.len() != 43 || !media_key(slot) { return }
+    let attrs = key_attributes(client, slot)
+    defer G.drop_attrs(attrs)
+    G.secret_clear(0, attrs, 0, G.keyring_cleared_fn().raw(), G.retain(win))
+}
+
+fn forget_saved(win: u64) needs { G } {
+    let client = stored(win, c"oauth-client")
+    let slot = stored(win, c"saved-slot")
+    if slot.is_empty() { return }
+    if saved_slot(client) == slot {
+        let path = session_path(client)
+        provide { std.mem.Arena } { let _removed = G.unlink(z(path)) }
+    }
+    G.put(win, c"saved-slot", 0)
+    remove_secret(win, client, slot)
+}
+
+fn keyring_task(win: u64) -> u64 needs { G } {
+    let task = G.cancellable()
+    G.put(task, c"owner", G.retain(win))
+    G.put(win, c"key-task", task)
+    busy(win, true)
+    task
+}
+
+fn stop_keyring(win: u64) needs { G } {
+    let task = G.get(win, c"key-task")
+    if task != 0 {
+        G.put(win, c"key-task", 0)
+        G.cancel(task)
+    }
+}
+
+fn finish_keyring(win: u64, task: u64) -> bool needs { G } {
+    if G.get(win, c"closed") != 0 || G.get(win, c"key-task") != task { return false }
+    G.put(win, c"key-task", 0)
+    busy(win, false)
+    true
+}
+
+@c_fn("vt_keyring_stored")
+pub fn keyring_stored(_source: u64, result: u64, task: u64) needs { G } {
+    let win = G.get(task, c"owner")
+    defer G.unref(win)
+    defer G.unref(task)
+    let ok = G.store_done(result, 0) != 0
+    let client = stored(task, c"client")
+    let slot = stored(task, c"slot")
+    let active = finish_keyring(win, task)
+    if ok {
+        let prior = stored(win, c"saved-slot")
+        if active && saved_slot(client) == prior && save_slot(client, slot) {
+            remember(win, c"saved-slot", slot)
+            remove_secret(win, client, prior)
+        } else {
+            remove_secret(win, client, slot)
+        }
+    }
+    if active { resume_account(win) }
+}
+
+// Publish a new reference only after a successful write, including rotation.
+// A failed write must never put the credential into a fallback file.
+fn store_renewal(win: u64) needs { G } {
+    let client = stored(win, c"oauth-client")
+    let refresh = stored(win, c"renewal")
+    let slot = nonce()
+    if !valid_client(client) || !valid_credential(refresh) || slot.is_empty() {
+        resume_account(win)
+        return
+    }
+    let task = keyring_task(win)
+    remember(task, c"client", client)
+    remember(task, c"slot", slot)
+    let attrs = key_attributes(client, slot)
+    defer G.drop_attrs(attrs)
+    provide { std.mem.Arena } {
+        G.secret_store(0, attrs, 0, c"VisorTube (YouTube)", z(refresh), task, G.keyring_stored_fn().raw(), task)
+    }
+}
+
+@c_fn("vt_keyring_loaded")
+pub fn keyring_loaded(_source: u64, result: u64, task: u64) needs { G } {
+    let win = G.get(task, c"owner")
+    defer G.unref(win)
+    defer G.unref(task)
+    let password = G.lookup_done(result, 0)
+    let active = finish_keyring(win, task)
+    if password is .Some(value) {
+        defer G.secret_free(value)
+        if !active { return }
+        let refresh = value.to_str() ?? ""
+        if valid_credential(refresh) {
+            remember(win, c"renewal", refresh)
+            renew_account(win, AccountQuery { view: "startup", key: "", page: "" })
+            return
+        }
+    }
+    if !active { return }
+    // A locked or unavailable keyring can also return no item. Keep the
+    // reference so the user can unlock it and retry without a new grant.
+    show_settings(win, stored(win, c"after-login"))
+    connection_error(win, tr(win, "No se pudo leer la sesión. Desbloquea el llavero o vuelve a conectar.",
+        "Could not read the session. Unlock the keyring or reconnect."))
+}
+
+fn restore_session(win: u64, desired: str) -> bool needs { G } {
+    let .Some(client) = local_client() else { return false }
+    let slot = saved_slot(client.id)
+    if slot.is_empty() { return false }
+    home(win)
+    remember(win, c"oauth-client", client.id)
+    remember(win, c"saved-slot", slot)
+    remember(win, c"after-login", desired)
+    let task = keyring_task(win)
+    let attrs = key_attributes(client.id, slot)
+    defer G.drop_attrs(attrs)
+    note(win, tr(win, "Recuperando tu sesión…", "Restoring your session…"), false)
+    G.secret_lookup(0, attrs, task, G.keyring_loaded_fn().raw(), task)
+    true
+}

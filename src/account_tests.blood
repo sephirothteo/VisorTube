@@ -8,18 +8,20 @@ test "desktop OAuth uses an ephemeral loopback callback and one read-only scope"
     let code = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
     let state = challenge(code)
     let id = "101-fixture.apps.googleusercontent.com"
-    let auth = authorization(id, 49152, state, code)
+    let auth = authorization(id, 49152, state, code, true)
     assert auth.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")
     assert auth.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2F")
     assert auth.contains("code_challenge_method=S256")
     assert !auth.contains("client_secret") && !auth.contains(code)
     assert auth.contains("scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fyoutube.readonly&")
-    assert auth.contains("access_type=online") && auth.contains("prompt=select_account")
-    assert authorization(id, 0, state, code).is_empty()
-    assert authorization(id, 65536, state, code).is_empty()
-    assert authorization(id, 5000, code, code).is_empty()
-    assert authorization("bad", 49152, state, code).is_empty()
-    assert authorization(id, 49152, "short", code).is_empty()
+    assert auth.contains("access_type=offline&prompt=consent%20select_account")
+    let temporary = authorization(id, 49152, state, code, false)
+    assert temporary.ends_with("access_type=online&prompt=select_account")
+    assert authorization(id, 0, state, code, true).is_empty()
+    assert authorization(id, 65536, state, code, true).is_empty()
+    assert authorization(id, 5000, code, code, true).is_empty()
+    assert authorization("bad", 49152, state, code, true).is_empty()
+    assert authorization(id, 49152, "short", code, true).is_empty()
     let form = exchange_body(DesktopClient { id, secret: "" }, 49152, "a/b+A&=", code)
     assert form.contains("code=a%2Fb%2BA%26%3D&")
     assert !form.contains("client_secret")
@@ -37,16 +39,29 @@ test "use only a desktop client file and keep its endpoints fixed" {
     assert (desktop_client(r#"{"web":{"client_id":"101-demo.apps.googleusercontent.com"}}"#) ?? .None) is .None
 }
 
-test "read only a temporary bearer grant for the requested YouTube scope" {
+test "accept an optional refresh token only on a valid read-only grant" {
     let data = r#"{"token_type":"Bearer","access_token":"sample","expires_in":3600,"scope":"https://www.googleapis.com/auth/youtube.readonly"}"#
-    let grant = (read_grant(data) ?? .None) ?? Grant { token: "", lifetime: 0 }
+    let grant = (read_grant(data) ?? .None) ?? Grant { token: "", refresh: "", lifetime: 0 }
     assert grant.token == "sample" && grant.lifetime == 3600
-    for invalid in [data.replace("Bearer", "Other"), data.replace("3600", "0"),
+    assert grant.refresh.is_empty()
+    let offline = data.replace("}", r#","refresh_token":"test/+="}"#)
+    let saved = (read_grant(offline) ?? .None) ?? grant
+    assert saved.refresh == "test/+="
+    for invalid in [offline.replace("test/+=", ""), offline.replace("test/+=", "a\\nb"), data.replace("Bearer", "Other"), data.replace("3600", "0"),
         data.replace("3600", "86401"), data.replace("sample", "a\\nb"), data.replace("sample", ""),
         data.replace("youtube.readonly", "youtube"), data.replace("youtube.readonly", "youtube.readonly email"),
         "{}", "[]", "not-json"] {
         assert (read_grant(invalid) ?? .None) is .None
     }
+}
+
+test "refresh sends credentials as encoded form fields" {
+    let client = DesktopClient { id: "101-demo.apps.googleusercontent.com", secret: "demo+&=" }
+    let body = renewal_body(client, "sample+/&=")
+    assert body == "client_id=101-demo.apps.googleusercontent.com&grant_type=refresh_token&refresh_token=sample%2B%2F%26%3D&client_secret=demo%2B%26%3D"
+    assert renewal_body(client, "").is_empty()
+    assert renewal_body(client, "invalid value").is_empty()
+    assert renewal_body(DesktopClient { id: "invalid", secret: "" }, "sample").is_empty()
 }
 
 test "account routes cannot change the API origin or add query arguments" {

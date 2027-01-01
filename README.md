@@ -21,11 +21,17 @@ Paste a video link to use the embedded YouTube player, or choose **YouTube** to 
 
 1. Select **Connect → Continue with Google**. On Linux, **Ctrl+G** opens the same controls.
 2. Select your test account in the Google window and allow read-only access to YouTube.
-3. Return to VisorTube. Your channel name appears in the header. Open your uploads, subscriptions, playlists or liked videos. Select **Subscriptions** to see videos from all your channels, newest first.
+3. Return to VisorTube. Your subscription videos open automatically, newest first. Choose **Library** or press **Ctrl+M** on Linux to reach other account views.
 
 **Videos** combines the public uploads available through the YouTube API. Each card shows the channel and the publication time in your time zone. **Channels** opens the list of creators. The first load can take longer with many subscriptions. VisorTube keeps loaded pages in memory for the session. Choose **Refresh** to check for new videos. An unavailable channel is flagged in the summary so you can still watch the others.
 
-Each tab or window keeps a separate temporary session. Choose your channel name to switch accounts, sign out locally or revoke access across devices. Closing the window or letting the session expire clears that session. Signing in to YouTube in your browser alone does not grant VisorTube access.
+**On Linux**, leave **Stay signed in on this device** checked when connecting. The app saves a Google refresh token in your desktop keyring and opens your subscriptions each time you launch it. If you used an older version, connect once to grant offline access. An explicit shortcut such as `--open channel` still takes you to the requested view. If the keyring is unavailable, the footer indicates a temporary session. Uncheck the option before connecting on a shared device.
+
+Google [expires refresh tokens after seven days](https://developers.google.com/identity/protocols/oauth2#expiration) for external testing projects that request YouTube access. Reconnect if that happens. A connection failure keeps the saved session so you can retry.
+
+**On the web**, Google access lasts for the current tab until it expires or the page reloads. Enable the startup shortcut to go straight to **Open my subscriptions with Google** on your next visit. The [Google token flow](https://developers.google.com/identity/oauth2/web/guides/use-token-model) starts when you press the button.
+
+Choose your channel name to switch accounts, sign out locally or revoke access across devices. **Sign out of VisorTube** removes the saved session on Linux or the startup shortcut on the web. It leaves your browser signed in to YouTube.
 
 Watch Later, history, uploads to YouTube, comments and subscription management open on the official site. VisorTube cannot publish, like, subscribe or edit your channel. See [Privacy and terms](https://sephirothteo.github.io/VisorTube/privacy.html).
 
@@ -57,12 +63,12 @@ The Linux app uses [Google's installed app flow](https://developers.google.com/i
 
 ## Install on Linux
 
-You need GTK 4.8 or later, libsoup 3 and a graphical session. Use a browser for account features. For public search and local playback, install a recent [yt-dlp](https://github.com/yt-dlp/yt-dlp), a supported JavaScript runtime such as Deno, and [mpv](https://mpv.io).
+You need GTK 4.8 or later, libsoup 3, libsecret and a graphical session. Use a browser to connect your account. Saving a session requires an unlocked desktop keyring that supports the Secret Service API. For public search and local playback, install a recent [yt-dlp](https://github.com/yt-dlp/yt-dlp), a supported JavaScript runtime such as Deno, and [mpv](https://mpv.io).
 
 On Arch Linux or CachyOS, run the following command.
 
 ```sh
-sudo pacman -S --needed gtk4 libsoup3 mpv yt-dlp deno
+sudo pacman -S --needed gtk4 libsoup3 libsecret mpv yt-dlp deno
 ```
 
 Download the archive for your CPU and `SHA256SUMS` from [Releases](https://github.com/sephirothteo/VisorTube/releases/latest). Open a terminal in the download folder. For ARM64, change `x86_64` to `arm64`.
@@ -81,7 +87,7 @@ Make sure your desktop session includes `~/.local/bin` in `PATH`. Start VisorTub
 
 ## Build from source
 
-Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang, Python 3, Make and the development files for GTK 4 and libsoup 3. On Ubuntu and Debian, use `libgtk-4-dev` and `libsoup-3.0-dev`.
+Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang, Python 3, Make and the development files for GTK 4, libsoup 3 and libsecret. On Ubuntu and Debian, use `libgtk-4-dev`, `libsoup-3.0-dev` and `libsecret-1-dev`.
 
 ```sh
 git clone https://github.com/sephirothteo/VisorTube.git
@@ -113,16 +119,16 @@ visortube --help
 
 ## Privacy
 
-Your browser handles Google account selection. The web app stores only language, playback preferences, player consent and static files on the device. Both clients keep temporary Google access in memory. VisorTube never imports cookies or passwords. It saves the player choice in `visortube/player.ini` in the user configuration directory. It does not keep a local search or playback history.
+Your browser handles Google account selection. The web app stores only language, playback preferences, player consent, the startup shortcut preference and static files on the device. Both clients keep access tokens and account data in memory. For a saved Linux session the keyring holds the refresh token. The settings directory only gets a random reference in a `session-*` file. VisorTube never imports cookies or passwords. It saves the player choice in `visortube/player.ini` in the user configuration directory. It does not keep a local search or playback history.
 
 Offline account access is unavailable. On Linux, public searches and channel or playlist requests made without a connected account use yt-dlp. Thumbnails come from `i.ytimg.com`. The local player receives a canonical video URL. Videos that require a signed-in account may fail in mpv. Use **Watch on YouTube** to open those in your browser. YouTube and browser history settings apply there.
 
 ## Tests
 
-`make check` runs the compiler checks, linter and desktop entry validation. `make test` runs the suite in the Blood VM and as native code. `make test-ui` checks search, cancellation, the browser callback, account views, expiry, sign-out, revocation, keyboard controls and player selection across restarts. It uses an isolated X server and local substitutes for Google, YouTube, the browser, yt-dlp and mpv.
+`make check` runs the compiler checks, linter and desktop entry validation. `make test` runs the suite in the Blood VM and as native code. `make test-ui` checks search, cancellation, the browser callback, account views, keyring storage, automatic sign-in, token rotation, expiry, sign-out, revocation, keyboard controls and player selection across restarts. It uses an isolated X server and local substitutes for Google, YouTube, the browser, yt-dlp and mpv.
 
 The web tests in `make test-browser` use Playwright with Chromium, Firefox and WebKit. They use simulated Google consent and YouTube API responses. No Google account is required.
 
-The desktop UI tests require Bash, D-Bus, Xvfb, xauth, xdotool and desktop-file-utils. See [the Linux workflow](.github/workflows/linux.yml) for the full setup.
+The desktop UI tests require Bash, D-Bus, Xvfb, xauth, xdotool, desktop-file-utils, gnome-keyring and libsecret-tools. Tests create a private bus and a disposable keyring. See [the Linux workflow](.github/workflows/linux.yml) for the full setup.
 
 [MIT license](LICENSE)
