@@ -1,3 +1,5 @@
+import { SubscriptionFeed } from "./feed.mjs";
+
 // Access tokens stay in the tab that requested them. Never put them into a
 // navigation URL, persistent storage, the media player or the service worker.
 const scope = "https://www.googleapis.com/auth/youtube.readonly";
@@ -18,6 +20,10 @@ function apiURL(type, id, page) {
       "items(id,snippet(title,customUrl),contentDetails(relatedPlaylists(uploads)))"],
     subscriptions: ["subscriptions", { mine: "true", order: "alphabetical" },
       "items(snippet(title,resourceId(channelId)))"],
+    feedLists: ["channels", { id, part: "contentDetails" },
+      "items(id,contentDetails(relatedPlaylists(uploads)))"],
+    feedItems: ["playlistItems", { playlistId: id, part: "snippet,contentDetails,status" },
+      "items(snippet(title,videoOwnerChannelTitle,channelTitle,resourceId(videoId)),contentDetails(videoId,videoPublishedAt),status(privacyStatus))"],
     playlists: ["playlists", { mine: "true", part: "snippet,contentDetails" },
       "items(id,snippet(title),contentDetails(itemCount))"],
     liked: ["videos", { myRating: "like" }, "items(id,snippet(title,channelTitle))"],
@@ -25,6 +31,8 @@ function apiURL(type, id, page) {
       "items(snippet(title,videoOwnerChannelTitle,resourceId(videoId)))"],
   };
   if (!Object.hasOwn(endpoints, type) || (type === "playlist" && !listID(id))) throw new Error("list");
+  if (type === "feedLists" && (id.split(",").length > 50 || !id.split(",").every(channelID))) throw new Error("channel");
+  if (type === "feedItems" && !listID(id)) throw new Error("list");
   if (type === "creator" && !channelID(id) && !/^@[^/?#\s]{1,160}$/u.test(id)) throw new Error("channel");
   if (type === "search" && (!id || id.length > 1024)) throw new Error("search");
   const [path, args, fields] = endpoints[type];
@@ -73,7 +81,12 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     uploads: tr("My videos", "Mis vídeos"),
   };
   let token = "", profile, timer, request, current, attempt = 0;
-  let attemptTimer;
+  let attemptTimer, feed;
+  const tabs = find("#subscription-tabs");
+  const newest = find("#subscription-videos");
+  const channels = find("#subscription-channels");
+  const refresh = find("#subscription-refresh");
+  const dates = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
 
   function setProfile(user) {
     profile = user;
@@ -107,6 +120,7 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     clearTimeout(timer);
     clearTimeout(attemptTimer);
     token = "";
+    feed = null;
     setProfile(null);
     home();
     clearPlayer();
@@ -171,6 +185,7 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     button.append(text);
     button.addEventListener("click", click);
     rows.append(button);
+    return button;
   }
 
   function render(view, page) {
@@ -203,6 +218,10 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
   }
 
   function errorText(error) {
+    if (error === "rateLimitExceeded" || error === "userRateLimitExceeded") {
+      return tr("YouTube is limiting requests. Try again later.",
+        "YouTube está limitando las solicitudes. Vuelve a intentarlo más tarde.");
+    }
     if (error === "quotaExceeded" || error === "dailyLimitExceeded") {
       return tr("The YouTube API quota is exhausted. Try again later.",
         "Se ha agotado la cuota de YouTube. Inténtalo más tarde.");
@@ -246,6 +265,70 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     }
   }
 
+  async function read(type, id, page, ctrl) {
+    // A slow playlist must not cancel the other subscribed channels.
+    ctrl.signal.throwIfAborted();
+    const local = new AbortController();
+    const cancel = () => local.abort();
+    ctrl.signal.addEventListener("abort", cancel, { once: true });
+    const timeout = setTimeout(cancel, 20000);
+    try {
+      const result = await fetch(apiURL(type, id, page), {
+        headers: { Authorization: "Bearer " + token }, credentials: "omit", redirect: "error",
+        referrerPolicy: "no-referrer", cache: "no-store", signal: local.signal,
+      });
+      if (result.status === 401) throw Object.assign(new Error("expired"), { fatal: true });
+      if (result.status === 429) throw Object.assign(new Error("rateLimitExceeded"), { fatal: true });
+      const data = await result.json();
+      if (!result.ok || !Array.isArray(data?.items)) {
+        const why = data?.error?.errors?.[0]?.reason || "api";
+        const fatal = ["quotaExceeded", "dailyLimitExceeded", "accessNotConfigured",
+          "rateLimitExceeded", "userRateLimitExceeded", "insufficientPermissions"].includes(why);
+        throw Object.assign(new Error(why), { fatal });
+      }
+      return data;
+    } finally {
+      clearTimeout(timeout);
+      ctrl.signal.removeEventListener("abort", cancel);
+    }
+  }
+
+  async function showVideos(view, ctrl) {
+    const index = view.index || 0;
+    const cache = feed ||= new SubscriptionFeed();
+    const result = await cache.page(index, (kind, key, page) => read(kind, key, page, ctrl), ctrl.signal,
+      (done, total) => {
+        if (ctrl !== request) return;
+        info.textContent = tr("Loading channels", "Cargando canales") + " · " + done + " / " + total;
+      });
+    if (ctrl !== request) return;
+    for (const video of result.videos) {
+      const row = record("screen", video.title, video.channel,
+        () => go(base + "watch?v=" + video.id, playExternally()), video.id);
+      const time = document.createElement("time");
+      time.dateTime = new Date(video.time).toISOString();
+      time.textContent = dates.format(video.time);
+      row.querySelector("span").append(time);
+    }
+    prev.hidden = !index;
+    next.hidden = !result.more;
+    prev.onclick = prev.hidden ? null : () => show({ ...view, index: index - 1 });
+    next.onclick = next.hidden ? null : () => show({ ...view, index: index + 1 });
+    info.textContent = result.videos.length ? tr("Newest first", "Más recientes primero") :
+      index ? tr("No older videos.", "No hay vídeos anteriores.") :
+      tr("No recent uploads from these subscriptions.", "No hay vídeos recientes de tus suscripciones.");
+    if (result.skipped) {
+      info.textContent += tr(" · Unavailable channels: ", " · Canales no disponibles: ") + result.skipped;
+    }
+  }
+
+  newest.onclick = () => show({ type: "subscriptions" });
+  channels.onclick = () => show({ type: "subscriptions", channels: true });
+  refresh.onclick = () => {
+    feed = null;
+    show({ type: "subscriptions", channels: !!current?.channels });
+  };
+
   async function show(view) {
     if (!token || !online()) return;
     cancelRequest();
@@ -254,7 +337,13 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     notify("");
     document.body.classList.add("browsing");
     const ctrl = request = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), 20000);
+    const subscription = type === "subscriptions";
+    const videos = subscription && !view.channels;
+    tabs.hidden = !subscription;
+    newest.setAttribute("aria-pressed", String(videos));
+    channels.setAttribute("aria-pressed", String(!!view.channels));
+    refresh.disabled = true;
+    rows.classList.toggle("feed-grid", videos);
     clearPlayer();
     find(".grid").hidden = find("#youtube-library").hidden = true;
     back.hidden = find("#collection").hidden = false;
@@ -268,25 +357,26 @@ export function library({ tr, notify, online, go, playExternally, clearPlayer })
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ block: "nearest" });
     try {
-      const result = await fetch(apiURL(type, id, page), {
-        headers: { Authorization: "Bearer " + token }, credentials: "omit", redirect: "error",
-        referrerPolicy: "no-referrer", cache: "no-store", signal: ctrl.signal,
-      });
+      if (videos) {
+        await showVideos(view, ctrl);
+        return;
+      }
+      const data = await read(type, id, page, ctrl);
       if (ctrl !== request) return;
-      if (result.status === 401) return expired();
-      const data = await result.json();
-      if (ctrl !== request) return;
-      if (!result.ok || !Array.isArray(data?.items)) throw new Error(data?.error?.errors?.[0]?.reason || "api");
       info.textContent = "";
       if (type === "channel" || type === "creator") renderChannel(view, data.items[0]);
       else render(view, data);
     } catch (error) {
       if (ctrl !== request) return;
+      ctrl.abort();
+      if (error.message === "expired") return expired();
       info.textContent = errorText(error.message);
       record("history", tr("Retry", "Reintentar"), "", () => show(view));
     } finally {
-      clearTimeout(timeout);
-      if (ctrl === request) request = null;
+      if (ctrl === request) {
+        refresh.disabled = false;
+        request = null;
+      }
     }
   }
 

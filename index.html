@@ -103,6 +103,13 @@
         <a href="https://studio.youtube.com/" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#studio"/></svg><span>YouTube Studio</span></a>
       </div>
       <section id="collection" hidden aria-labelledby="library-title">
+        <div id="subscription-tabs" hidden>
+          <div class="feed-switch" role="group" aria-label="Subscriptions" data-label-es="Suscripciones">
+            <button type="button" id="subscription-videos" aria-pressed="true" data-es="Vídeos">Videos</button>
+            <button type="button" id="subscription-channels" aria-pressed="false" data-es="Canales">Channels</button>
+          </div>
+          <button type="button" id="subscription-refresh" class="plain" data-es="Actualizar">Refresh</button>
+        </div>
         <div class="pager">
           <a id="source" class="plain" href="https://www.youtube.com/" target="_blank" rel="noopener"><span data-es="Abrir en YouTube">Open on YouTube</span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
           <button class="plain" id="prev" hidden data-es="Anterior">Previous</button>
