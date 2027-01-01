@@ -150,7 +150,8 @@ search.addEventListener("submit", event => {
   if (!online()) { event.preventDefault(); return; }
   if (!route) return;
   event.preventDefault();
-  go(route(input.value), external);
+  const url = route(input.value);
+  if (!account.browse(url)) go(url, external);
 });
 find("#back").addEventListener("click", closePlayer);
 find("#copy").addEventListener("click", async () => {
@@ -165,7 +166,7 @@ find("#copy").addEventListener("click", async () => {
   }
 });
 
-const goBack = library({ tr, notify, online, go,
+const account = library({ tr, notify, online, go,
   playExternally: () => external,
   clearPlayer() {
     if (consent.open) consent.close();
@@ -205,7 +206,7 @@ document.addEventListener("keydown", event => {
       menu.open = false;
       find("summary").focus();
     } else if (!watch.hidden) closePlayer();
-    else goBack();
+    else account.back();
   } else if (event.key === "/" && event.target !== input && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     menu.open = false;
@@ -217,7 +218,18 @@ document.addEventListener("keydown", event => {
   }
 });
 if ("serviceWorker" in navigator && window.isSecureContext) {
-  navigator.serviceWorker.register("./sw.js").catch(() => {
+  // Claim the updated shell even if a different tab is still open. Leave
+  // reloading up to the user so a connected session cannot disappear.
+  const worker = navigator.serviceWorker;
+  let previousWorker = worker.controller;
+  worker.addEventListener("controllerchange", () => {
+    if (previousWorker) find("#updated").hidden = false;
+    previousWorker = worker.controller;
+  });
+  find("#reload").addEventListener("click", () => location.reload());
+  worker.register("./sw.js", { updateViaCache: "none" }).then(registration => {
+    window.addEventListener("online", () => registration.update().catch(() => {}));
+  }).catch(() => {
     if (navigator.onLine) notify(tr("Offline access is unavailable in this browser.", "Este navegador no permite acceso sin conexión."));
   });
 }
