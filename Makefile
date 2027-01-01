@@ -44,6 +44,7 @@ site:
 
 test-site: site
 	node tests/site.mjs
+	node tests/feed.mjs
 
 test-browser: test-site
 	node tests/browser.mjs

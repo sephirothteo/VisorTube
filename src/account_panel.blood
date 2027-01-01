@@ -144,6 +144,11 @@ fn signed_action(win: u64, name: str) -> bool needs { G } {
                 note(win, tr(win, "No se pudo abrir el navegador.", "Could not open the browser."), true)
             }
         },
+        "sub-channels" => show_account(win, "subscriptions", "channels", ""),
+        "refresh-feed" => {
+            drop_feed(win)
+            show_account(win, "feed", "", "")
+        },
         "previous" | "next" => {
             let view = stored(win, c"view")
             if view.is_empty() { return false }

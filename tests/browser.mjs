@@ -94,7 +94,13 @@ async function check(browser, engine) {
     const p = url.searchParams;
     if (["subscriptions", "playlists"].includes(endpoint)) assert.equal(p.get("mine"), "true");
     if (endpoint === "channels") {
-      if (p.has("id")) assert.equal(p.get("id"), "UC1234567890123456789012");
+      if (p.get("part") === "contentDetails") {
+        assert.equal(p.get("id"), "UC1234567890123456789012,UC0123456789012345678901");
+        return route.fulfill({ headers, json: { items: p.get("id").split(",").reverse().map(id => ({
+          id, contentDetails: { relatedPlaylists: { uploads: "UU" + id.slice(2) } },
+        })) } });
+      }
+      if (p.has("id")) assert(["UC1234567890123456789012", "UC0123456789012345678901"].includes(p.get("id")));
       else if (p.has("forHandle")) assert.equal(p.get("forHandle"), "@mar");
       else assert.equal(p.get("mine"), "true");
     }
@@ -109,13 +115,22 @@ async function check(browser, engine) {
       search: { id: { videoId: "01aBC34_56x" }, snippet: { title: "Río", channelTitle: "Mar" } },
       channels: { id, snippet: { title: p.has("mine") ? "Luz ☀" : "Mar", customUrl: p.has("mine") ? "@luz" : "@mar" },
         contentDetails: { relatedPlaylists: { uploads: "UU1234567890123456789012" } } },
-      subscriptions: { snippet: { title: next ? "Otra" : "<b>Primera</b>", resourceId: { channelId: id } } },
+      subscriptions: { snippet: { title: next ? "Otra" : "<b>Primera</b>", resourceId: { channelId: next ? "UC0123456789012345678901" : id } } },
       playlists: { id: "PL0123456789", snippet: { title: "Favoritas" }, contentDetails: { itemCount: 2 } },
       playlistItems: { snippet: { title: "Video de prueba", resourceId: { videoId: "01aBC34_56x" } } },
       videos: { id: "0123456789x", snippet: { title: "Like" } },
     };
     assert(Object.hasOwn(entries, endpoint));
     const page = { items: [entries[endpoint]] };
+    if (endpoint === "playlistItems" && p.get("part").includes("contentDetails")) {
+      assert(p.get("fields").includes("videoPublishedAt"));
+      const newer = p.get("playlistId") === "UU0123456789012345678901";
+      page.items = [{ contentDetails: {
+        videoId: newer ? "8123456789A" : "9123456789B",
+        videoPublishedAt: newer ? "2025-02-01T10:01:00Z" : "2025-02-01T08:30:00Z",
+      }, snippet: { title: newer ? "Último vídeo" : "Primer vídeo",
+        videoOwnerChannelTitle: newer ? "Mi canal dos" : "Luz ☀" } }];
+    }
     if (endpoint === "subscriptions") {
       if (next) page.prevPageToken = "start";
       else page.nextPageToken = "demo & next";
@@ -196,6 +211,27 @@ async function check(browser, engine) {
   await shown('#rows button:has-text("Mis vídeos")');
   await click("#back-library");
   await click('.grid [data-view="subscriptions"]');
+  await shown("#rows .record:first-child time");
+  assert.deepEqual(await page.locator("#rows .record strong").allTextContents(), ["Último vídeo", "Primer vídeo"]);
+  assert.match(await page.textContent("#collection-message"), /Más recientes primero/);
+  assert.equal(await page.getAttribute("#rows .record:first-child time", "datetime"), "2025-02-01T10:01:00.000Z");
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.equal(await page.getAttribute("#subscription-videos", "aria-pressed"), "true");
+  await click("#rows .record:first-child");
+  await shown("iframe");
+  assert.equal(await page.getAttribute("iframe", "src"), "https://www.youtube-nocookie.com/embed/8123456789A");
+  await click("#back");
+  await shown("#rows .record:first-child time");
+  const count = calls.filter(kind => kind === "playlistItems").length;
+  await click("#subscription-refresh");
+  await page.waitForFunction(() => !document.querySelector("#subscription-refresh").disabled);
+  assert.equal(calls.filter(kind => kind === "playlistItems").length, count + 2);
+  await click("#subscription-channels");
+  await shown("#next");
+  await click("#subscription-videos");
+  await shown("#rows .record:first-child time");
+  assert.equal(calls.filter(kind => kind === "playlistItems").length, count + 2);
+  await click("#subscription-channels");
   await shown("#next");
   assert.equal(await page.textContent(".record strong"), "<b>Primera</b>");
   assert.equal(await page.locator(".record b").count(), 0);
@@ -251,7 +287,7 @@ async function check(browser, engine) {
   await connect();
   await click("#back-library");
   status = 403;
-  await click('.grid [data-view="liked"]');
+  await click('.grid [data-view="subscriptions"]');
   await shown('#rows button:has-text("Reintentar")');
   assert.match(await page.textContent("#collection-message"), /cuota/);
   status = 401;

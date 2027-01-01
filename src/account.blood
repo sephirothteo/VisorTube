@@ -5,11 +5,12 @@ fn connected(win: u64) -> bool needs { G } {
 }
 
 fn account_pending(win: u64) -> bool needs { G } {
-    G.get(win, c"oauth-server") != 0 || G.get(win, c"account-request") != 0
+    G.get(win, c"oauth-server") != 0 || G.get(win, c"account-request") != 0 || G.get(win, c"feed-run") != 0
 }
 
 fn stop_account_request(win: u64) needs { G } {
     stop_listener(win)
+    if G.get(win, c"feed-run") != 0 { drop_feed(win) }
     let msg = G.get(win, c"account-request")
     if msg != 0 {
         G.put(win, c"account-request", 0)
@@ -19,6 +20,7 @@ fn stop_account_request(win: u64) needs { G } {
 
 fn forget_account(win: u64) needs { G } {
     stop_account_request(win)
+    drop_feed(win)
     clear_alarm(win, c"grant-expiry")
     for key in [c"bearer", c"identity", c"uploads", c"my-channel", c"view", c"view-key",
         c"view-token", c"prev-token", c"next-token", c"after-login"] {
@@ -56,6 +58,7 @@ fn cancel_connection(win: u64) needs { G } {
 
 fn failure_text(win: u64, reason: str) -> str needs { G } {
     match reason {
+        "rateLimitExceeded" | "userRateLimitExceeded" => tr(win, "YouTube está limitando las solicitudes. Inténtalo más tarde.", "YouTube is limiting requests. Try again later."),
         "quotaExceeded" | "dailyLimitExceeded" => tr(win, "Se agotó la cuota de YouTube. Inténtalo más tarde.", "YouTube API quota exhausted. Try again later."),
         "accessNotConfigured" => tr(win, "Hay que activar YouTube Data API en Google Cloud.", "Enable YouTube Data API in Google Cloud."),
         "youtubeSignupRequired" | "channelNotFound" => tr(win, "No se encontró un canal. Prueba otra cuenta.", "No channel found. Try another account."),
@@ -140,6 +143,18 @@ pub fn account_response(session: u64, result: u64, msg: u64) needs { G } {
     note(win, failure_text(win, api_error(body) ?? ""), true)
 }
 
+fn account_headers(win: u64, msg: u64, authorized: bool) needs { G } {
+    // Separate session, no redirects and no authorization cache.
+    G.flags(msg, 18)
+    let headers = G.request_headers(msg)
+    G.set_header(headers, c"Cache-Control", c"no-store")
+    G.set_header(headers, c"Accept", c"application/json")
+    if authorized {
+        let token = stored(win, c"bearer")
+        provide { std.mem.Arena } { G.set_header(headers, c"Authorization", z("Bearer $token")) }
+    }
+}
+
 struct AccountQuery {
     view: str
     key: str
@@ -168,18 +183,11 @@ fn account_request(win: u64, query: AccountQuery, form: str) needs { G } {
         return
     }
     stop_account_request(win)
-    // Separate session, no redirects and no authorization cache.
-    G.flags(msg, 18)
-    let headers = G.request_headers(msg)
-    G.set_header(headers, c"Cache-Control", c"no-store")
-    G.set_header(headers, c"Accept", c"application/json")
+    account_headers(win, msg, !post)
     if post {
         let bytes = provide { std.mem.Arena } { G.make_bytes(z(form), form.len()) }
         G.post_bytes(msg, c"application/x-www-form-urlencoded", bytes)
         G.bytes_drop(bytes)
-    } else {
-        let token = stored(win, c"bearer")
-        provide { std.mem.Arena } { G.set_header(headers, c"Authorization", z("Bearer $token")) }
     }
     remember(msg, c"view", view)
     remember(msg, c"key", key)
@@ -201,9 +209,15 @@ fn revoke_access(win: u64) needs { G } {
 }
 
 fn show_account(win: u64, view: str, key: str, page: str) needs { G } {
-    if !connected(win) || account_pending(win) { return }
+    if !connected(win) { return }
+    if G.get(win, c"feed-run") != 0 { cancel_connection(win) }
+    if account_pending(win) { return }
     stop_search(win)
     G.put(win, c"player", 0)
+    if view == "feed" || (view == "subscriptions" && key.is_empty()) {
+        show_feed(win, page)
+        return
+    }
     note(win, tr(win, "Cargando desde YouTube…", "Loading from YouTube…"), false)
     account_request(win, AccountQuery { view: view.clone(), key: key.clone(), page: page.clone() }, "")
 }

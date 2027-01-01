@@ -116,6 +116,7 @@ fn clear_rows(win: u64) needs { G } {
     G.put(win, c"view", 0)
     G.put(win, c"settings-open", 0)
     G.visible(G.get(win, c"account-panel"), 0)
+    G.visible(G.get(win, c"feed-tabs"), 0)
     let list = G.get(win, c"list")
     loop {
         let child = G.first(list)

@@ -201,6 +201,11 @@ extern service G {
     fn oauth_timeout_fn() -> std.ffi.CFn<fn(u64) -> i32>
     @c_symbol("vt_grant_expired")
     fn grant_expired_fn() -> std.ffi.CFn<fn(u64) -> i32>
+    fn date_local(seconds: i64) -> u64 = "g_date_time_new_from_unix_local"
+    fn date_format(date: u64, format: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_date_time_format"
+    fn date_drop(date: u64) = "g_date_time_unref"
+    @c_symbol("vt_feed_response")
+    fn feed_response_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
     @c_symbol("vt_account_response")
     fn account_response_fn() -> std.ffi.CFn<fn(u64, u64, u64)>
 

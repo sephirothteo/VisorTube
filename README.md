@@ -21,7 +21,9 @@ Paste a video link to use the embedded YouTube player, or choose **YouTube** to 
 
 1. Select **Connect → Continue with Google**. On Linux, **Ctrl+G** opens the same controls.
 2. Select your test account in the Google window and allow read-only access to YouTube.
-3. Return to VisorTube. Your channel name appears in the header. Open your uploads, subscriptions, playlists or liked videos. Select a subscribed channel to browse its videos.
+3. Return to VisorTube. Your channel name appears in the header. Open your uploads, subscriptions, playlists or liked videos. Select **Subscriptions** to see videos from all your channels, newest first.
+
+**Videos** combines the public uploads available through the YouTube API. Each card shows the channel and the publication time in your time zone. **Channels** opens the list of creators. The first load can take longer with many subscriptions. VisorTube keeps loaded pages in memory for the session. Choose **Refresh** to check for new videos. An unavailable channel is flagged in the summary so you can still watch the others.
 
 Each tab or window keeps a separate temporary session. Choose your channel name to switch accounts, sign out locally or revoke access across devices. Closing the window or letting the session expire clears that session. Signing in to YouTube in your browser alone does not grant VisorTube access.
 
@@ -47,7 +49,8 @@ The Linux app uses [Google's installed app flow](https://developers.google.com/i
 | Ctrl+Enter | Open the current search or selected video on YouTube |
 | Ctrl+G | Connect, switch accounts or sign out |
 | Ctrl+1 / Ctrl+2 | Choose mpv or YouTube while disconnected |
-| Ctrl+S / Ctrl+M / Ctrl+H | Open subscriptions, your profile or history |
+| Ctrl+S / Ctrl+M / Ctrl+H | Open subscription videos, your profile or history |
+| Ctrl+Shift+S / Ctrl+R | List subscribed channels or refresh subscription videos while connected |
 | Alt+Home | Return to the library |
 | Esc | Cancel a request or return to the library |
 | Ctrl+Q | Quit VisorTube |

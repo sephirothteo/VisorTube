@@ -19,6 +19,11 @@ UPLOADS = "UU1234567890123456789012"
 SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 VIDEO = "ABCdef12345"
 EXAMPLE = "PL1234567890"
+SECOND = "UCabcdefghijklmnopqrstuv"
+OTHER_UPLOADS = "UUabcdefghijklmnopqrstuv"
+RECENT = "aaaaaa11111"
+EARLIER = "bbbbbb22222"
+FRESH = "cccccc33333"
 
 
 class FakeAPI(BaseHTTPRequestHandler):
@@ -67,6 +72,15 @@ class FakeAPI(BaseHTTPRequestHandler):
                 self.send_data({}, 401)
                 self.server.calls.append("expired")
                 return
+            if kind == "channels" and args.get("part") == ["contentDetails"]:
+                assert set(args["id"][0].split(",")) == {CHANNEL, SECOND}
+                assert "uploads" in args["fields"][0]
+                self.send_data({"items": [
+                    {"id": channel, "contentDetails": {"relatedPlaylists": {"uploads": playlist}}}
+                    for channel, playlist in [(SECOND, OTHER_UPLOADS), (CHANNEL, UPLOADS)]
+                ]})
+                self.server.calls.append("lists")
+                return
             if kind == "channels":
                 if args.get("mine") == ["true"]:
                     kind = "mine"
@@ -76,10 +90,42 @@ class FakeAPI(BaseHTTPRequestHandler):
                        "contentDetails": {"relatedPlaylists": {"uploads": UPLOADS}}}
             elif kind == "subscriptions":
                 assert args["mine"] == ["true"] and args["order"] == ["alphabetical"]
-                row = {"snippet": {"title": "Example", "resourceId": {"channelId": CHANNEL}}}
+                if args.get("pageToken"):
+                    assert args["pageToken"] == ["second+/="]
+                    kind = "more subscriptions"
+                    row = {"snippet": {"title": "Other", "resourceId": {"channelId": SECOND}}}
+                else:
+                    row = {"snippet": {"title": "Example", "resourceId": {"channelId": CHANNEL}}}
+                    self.send_data({"items": [row], "nextPageToken": "second+/="})
+                    self.server.calls.append("subscriptions")
+                    return
             elif kind == "playlists":
                 assert args["mine"] == ["true"]
                 row = {"id": EXAMPLE, "snippet": {"title": "My list"}, "contentDetails": {"itemCount": 1}}
+            elif kind == "playlistItems" and "contentDetails" in args["part"][0]:
+                assert "videoPublishedAt" in args["fields"][0]
+                playlist = args["playlistId"][0]
+                assert playlist in (UPLOADS, OTHER_UPLOADS)
+                if not self.server.resume.is_set():
+                    self.server.calls.append("pending")
+                    assert self.server.resume.wait(timeout=8)
+                    try:
+                        self.send_data({"items": []})
+                    except (ConnectionResetError, BrokenPipeError):
+                        pass  # The subscriber signed out before the request finished.
+                    return
+                if playlist == UPLOADS:
+                    # Later arrival and later playlist insertion, but an older video.
+                    time.sleep(.09)
+                    kind, video, published = "earlier", EARLIER, "2024-02-01T10:00:00+02:00"
+                else:
+                    kind, video, published = "recent", RECENT, "2024-02-01T09:00:00Z"
+                    if self.server.fresh:
+                        video, published = FRESH, "2024-03-01T09:00:00Z"
+                row = {"snippet": {"title": kind, "videoOwnerChannelTitle": "Artist",
+                                   "publishedAt": "2025-01-01T00:00:00Z" if video == EARLIER else published},
+                       "contentDetails": {"videoId": video, "videoPublishedAt": published},
+                       "status": {"privacyStatus": "public"}}
             elif kind == "playlistItems":
                 assert args["playlistId"][0] in [EXAMPLE, UPLOADS]
                 kind = args["playlistId"][0]
@@ -200,9 +246,26 @@ def exercise(root, server):
         keys("ctrl+l", "Down", "Down", "Return")
         called(UPLOADS)
         keys("ctrl+s")
-        called("subscriptions")
+        called("earlier")
+        called("recent")
+        called("more subscriptions")
+        keys("ctrl+l", "Down", "Return")
+        until(lambda: urls()[-1].endswith("watch?v=" + RECENT), "newest upload first")
+        keys("ctrl+l", "Down", "Down", "Return")
+        until(lambda: urls()[-1].endswith("watch?v=" + EARLIER), "older upload second")
+        keys("ctrl+shift+s")
+        called("subscriptions", 2)
         keys("ctrl+l", "Down", "Return")
         called("channels")
+        keys("ctrl+s", "ctrl+l", "Down", "Return")
+        until(lambda: urls()[-1].endswith("watch?v=" + RECENT), "cached subscription feed")
+        assert server.calls.count("lists") == 1
+        server.fresh = True
+        keys("ctrl+r")
+        called("earlier", 2)
+        called("recent", 2)
+        keys("ctrl+l", "Down", "Return")
+        until(lambda: urls()[-1].endswith("watch?v=" + FRESH), "updated subscription feed")
         enter("https://www.youtube.com/feed/playlists")
         called("playlists")
         keys("ctrl+l", "Down", "Return")
@@ -223,9 +286,13 @@ def exercise(root, server):
         time.sleep(.3)
         authorize()
         called("mine", 2)
+        server.resume.clear()
+        keys("ctrl+s")
+        called("pending", 2)
         keys("ctrl+g")
         time.sleep(.3)
         keys("Tab", "Return")
+        server.resume.set()
         keys("ctrl+s")
         until(lambda: urls().count("--app=https://www.youtube.com/feed/subscriptions") == 2, "manual sign out")
         keys("ctrl+g")
@@ -237,7 +304,9 @@ def exercise(root, server):
         # Review focuses Cancel. Cancelling leaves the grant in place.
         keys("Tab", "Tab", "Return", "Return")
         keys("ctrl+s")
-        called("subscriptions", 2)
+        called("earlier", 3)
+        called("recent", 3)
+        assert server.calls.count("lists") == 4
         assert "/revoke" not in server.calls
         keys("ctrl+g")
         time.sleep(.3)
@@ -251,7 +320,7 @@ def exercise(root, server):
         assert "synthetic" not in opened.read_text() and "only/a+test" not in opened.read_text()
         assert list(fake_config.iterdir()) == [fake_config / "google-desktop.json"]
         assert not any(word in log.read_text() for word in ("CRITICAL", "panic", "synthetic", "fixture+value", "only/a+test"))
-        print("Desktop consent, PKCE, account views, official playback, expiry, sign-out and revocation passed")
+        print("Desktop consent, PKCE, account views, newest subscriptions, refresh, official playback, expiry, sign-out and revocation passed")
     finally:
         if app.poll() is None:
             app.terminate()
@@ -260,7 +329,9 @@ def exercise(root, server):
 
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="visortube-tests-") as directory, ThreadingHTTPServer(("127.0.0.1", 0), FakeAPI) as api:
-        api.calls, api.errors, api.expire = [], [], False
+        api.calls, api.errors, api.expire, api.fresh = [], [], False, False
+        api.resume = threading.Event()
+        api.resume.set()
         runner = threading.Thread(target=api.serve_forever, daemon=True)
         runner.start()
         try:

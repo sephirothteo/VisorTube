@@ -71,6 +71,7 @@ fn account_heading(win: u64, view: str) -> str needs { G } {
     match view {
         "channel" => tr(win, "Mi canal", "My channel"),
         "creator" => tr(win, "Canal", "Channel"),
+        "feed" => tr(win, "Vídeos de mis suscripciones", "Subscription videos"),
         "subscriptions" => tr(win, "Suscripciones", "Subscriptions"),
         "playlists" => tr(win, "Listas", "Playlists"),
         "liked" => tr(win, "Me gusta", "Liked videos"),
@@ -107,6 +108,8 @@ fn populate_account(win: u64, view: str, key: str, token: str, page: LibraryPage
     set_compact(win, true)
     G.visible(G.get(win, c"empty"), 0)
     G.visible(G.get(win, c"list"), 1)
+    if view == "feed" || view == "subscriptions" { show_feed_tabs(win, view == "feed") }
+    G.scroll_to(G.adjustment(G.get(win, c"scroll")), 0.0)
     remember(win, c"view", view)
     remember(win, c"view-key", key)
     remember(win, c"view-token", token)

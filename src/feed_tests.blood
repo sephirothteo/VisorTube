@@ -1,0 +1,123 @@
+namespace visortube
+
+test "subscription requests accept only channels, uploads and encoded page tokens" {
+    let ids = "UC1234567890123456789012,UCabcdefghijklmnopqrstuv"
+    assert api_url("feed-lists", ids, "").contains("&id=$ids&")
+    assert api_url("feed-lists", "$ids,invalid", "").is_empty()
+    assert api_url("feed-lists", "UC1234567890123456789012&mine=true", "").is_empty()
+    assert api_url("feed-items", "UU1234567890&key", "").is_empty()
+    let url = api_url("feed-items", "UU1234567890123456789012", "+/=")
+    assert url.contains("videoPublishedAt") && url.ends_with("&pageToken=%2B%2F%3D")
+}
+
+fn two_channels() -> SubscriptionFeed {
+    let f = new_feed()
+    let first = feed_plan(mut f)
+    assert !first.ready && first.requests.len() == 1
+    assert first.requests[0].url.contains("subscriptions?")
+    let a = r#"{"items":[{"snippet":{"title":"First","resourceId":{"channelId":"UC1234567890123456789012"}}}],"nextPageToken":"a+"}"#
+    let b = r#"{"items":[{"snippet":{"title":"Second","resourceId":{"channelId":"UCabcdefghijklmnopqrstuv"}}}]}"#
+    assert accept_feed_response(mut f, 0, 200, a)
+    assert feed_plan(mut f).requests[0].url.ends_with("pageToken=a%2B")
+    assert accept_feed_response(mut f, 0, 200, b)
+    assert feed_plan(mut f).requests[0].url.contains("channels?")
+    let lists = r#"{"items":[{"id":"UC1234567890123456789012","contentDetails":{"relatedPlaylists":{"uploads":"UU1234567890123456789012"}}},{"id":"UCabcdefghijklmnopqrstuv","contentDetails":{"relatedPlaylists":{"uploads":"UUabcdefghijklmnopqrstuv"}}}]}"#
+    assert accept_feed_response(mut f, 0, 200, lists)
+    assert feed_plan(mut f).requests.len() == 2 && f.active == 2
+    f
+}
+
+test "subscription videos use publication instants, newest first, across channels and time zones" {
+    let f = two_channels()
+    let a = r#"{"items":[
+        {"snippet":{"title":"Earlier","publishedAt":"2026-03-01T04:00:00Z"},"contentDetails":{"videoId":"AAAAAAAAAAA","videoPublishedAt":"2025-01-01T03:00:00+02:00"}},
+        {"snippet":{"title":"Private"},"contentDetails":{"videoId":"BBBBBBBBBBB","videoPublishedAt":"2025-01-01T04:00:00Z"},"status":{"privacyStatus":"private"}},
+        {"snippet":{"title":"Deleted video"},"contentDetails":{"videoId":"CCCCCCCCCCC","videoPublishedAt":"2025-01-01T05:00:00Z"}},
+        {"snippet":{"title":"Missing date","publishedAt":"2025-03-01T00:00:00Z"},"contentDetails":{"videoId":"DDDDDDDDDDD"}}
+    ]}"#
+    let b = r#"{"items":[
+        {"snippet":{"title":"Latest","videoOwnerChannelTitle":"Creator"},"contentDetails":{"videoId":"EEEEEEEEEEE","videoPublishedAt":"2025-01-01T01:00:00.001Z"}},
+        {"snippet":{"title":"Duplicate"},"contentDetails":{"videoId":"AAAAAAAAAAA","videoPublishedAt":"2025-01-01T00:00:00Z"}},
+        {"snippet":{"title":"Bad date"},"contentDetails":{"videoId":"FFFFFFFFFFF","videoPublishedAt":"n/a"}}
+    ]}"#
+    assert accept_feed_response(mut f, 1, 200, b)
+    assert !feed_plan(mut f).ready
+    assert accept_feed_response(mut f, 0, 200, a)
+    let top = feed_plan(mut f)
+    assert top.ready && !top.more && top.rows.len() == 2
+    assert top.rows[0].title == "Latest" && top.rows[0].channel == "Creator"
+    assert top.rows[1].title == "Earlier" && top.rows[1].channel == "First"
+    assert feed_plan(mut f).requests.is_empty()
+}
+
+test "subscriptions handle inaccessible channels, quota and repeated page tokens" {
+    let f = two_channels()
+    assert accept_feed_response(mut f, 0, 404, "{}")
+    assert accept_feed_response(mut f, 1, 200, r#"{"items":[], "nextPageToken":"repeat"}"#)
+    let more = feed_plan(mut f)
+    assert more.requests.len() == 1 && more.requests[0].index == 1
+    assert accept_feed_response(mut f, 1, 200, r#"{"items":[], "nextPageToken":"repeat"}"#)
+    let done = feed_plan(mut f)
+    assert done.ready && done.rows.is_empty() && done.skipped == 2
+    let blocked = two_channels()
+    assert !accept_feed_response(mut blocked, 1, 403, r#"{"error":{"errors":[{"reason":"quotaExceeded"}]}}"#)
+    let empty = new_feed()
+    assert accept_feed_response(mut empty, 0, 200, r#"{"items":[]}"#)
+    assert feed_plan(mut empty).ready
+}
+
+test "pagination only advances streams that can still contribute to the visible page" {
+    let f = two_channels()
+    for i in 0..100u64 {
+        let id = "video-$i"
+        f.videos.push(FeedVideo {
+            id: id.clone(), channel: "Test", title: id.clone(),
+            published: std.time.Timestamp { ns: if i < 50 { 1000 - i.to_i64() } else { 119 - i.to_i64() } },
+        })
+    }
+    f.dirty = true
+    let next = r#"{"items":[],"nextPageToken":"next"}"#
+    assert accept_feed_response(mut f, 0, 200, next)
+    assert accept_feed_response(mut f, 1, 200, next)
+    f.streams[0].before = 951
+    f.streams[1].before = 20
+    let first = feed_plan(mut f)
+    assert first.ready && first.more && first.rows.len() == 24
+    f.page = 1
+    let second = feed_plan(mut f)
+    assert second.ready && second.rows[0].id == "video-24"
+    f.page = 2
+    let last = feed_plan(mut f)
+    assert !last.ready && last.requests.len() == 1 && last.requests[0].index == 0
+    assert accept_feed_response(mut f, 0, 200, r#"{"items":[{"snippet":{"title":"Between channels"},"contentDetails":{"videoId":"YYYYYYYYYYY","videoPublishedAt":"1970-01-01T00:00:00.000000950Z"}}]}"#)
+    let merged = feed_plan(mut f)
+    assert merged.ready && merged.rows[2].id == "YYYYYYYYYYY"
+    f.page = 0
+    assert feed_plan(mut f).requests.is_empty()
+}
+
+test "large subscription lists use batches of fifty and at most four concurrent requests" {
+    let f = new_feed()
+    f.more_channels = false
+    for i in 10..61u64 {
+        let id = "UC12345678901234567890$i"
+        f.channels.insert(id.clone(), "Channel $i")
+    }
+    let first = channel_batch(f)
+    assert first.split(",").len() == 50 && !api_url("feed-lists", first, "").is_empty()
+    assert accept_feed_response(mut f, 0, 200, r#"{"items":[]}"#)
+    assert channel_batch(f) == "UC1234567890123456789060"
+    assert accept_feed_response(mut f, 0, 200, r#"{"items":[]}"#)
+    assert f.skipped == 51 && feed_plan(mut f).ready
+    for i in 10..19u64 {
+        f.streams.push(UploadStream {
+            id: "UU12345678901234567890$i", name: "Artist", next: "", seen: Set.new<str>(),
+            before: 9223372036854775807, done: false,
+        })
+    }
+    let tasks = feed_plan(mut f)
+    assert tasks.requests.len() == 4 && f.pending.len() == 5 && f.active == 4
+    assert accept_feed_response(mut f, tasks.requests[0].index, 200, r#"{"items":[]}"#)
+    let extra = feed_plan(mut f)
+    assert extra.requests.len() == 1 && f.active == 4 && extra.loaded == 1
+}

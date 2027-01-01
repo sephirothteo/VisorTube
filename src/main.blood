@@ -127,6 +127,7 @@ fn layout(win: u64) needs { G } {
 
     G.append(content, library(win))
     G.append(content, account_controls(win))
+    G.append(content, feed_tabs(win))
 
     let list = G.list_new()
     G.list_mode(list, 0)
@@ -192,7 +193,14 @@ pub fn key_pressed(_ctl: u64, key: u32, _code: u32, mods: u32, win: u64) -> i32 
             web_entry(win)
             return 1
         }
-        if key == 115 || key == 83 { command(win, "subscriptions"); return 1 }
+        if key == 115 || key == 83 {
+            command(win, if connected(win) && (mods & 1) != 0 { "sub-channels" } else { "subscriptions" })
+            return 1
+        }
+        if (key == 114 || key == 82) && stored(win, c"view") == "feed" {
+            command(win, "refresh-feed")
+            return 1
+        }
         if key == 109 || key == 77 { command(win, "channel"); return 1 }
         if key == 104 || key == 72 { command(win, "history"); return 1 }
     }
@@ -280,7 +288,7 @@ pub fn main() fails { std.sys.IoError } {
         let preferred = std.sys.Env.var("VISORTUBE_BROWSER") ?? ""
         let initial = std.text.join(argv, " ")
         if initial == "--version" {
-            std.sys.Stdio.write_out("VisorTube 0.3.0\n")?
+            std.sys.Stdio.write_out("VisorTube 0.4.0\n")?
             return
         }
         if initial == "--help" || initial == "-h" {

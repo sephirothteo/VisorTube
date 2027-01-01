@@ -41,6 +41,19 @@ fn api_url(view: str, key: str, page: str) -> str {
             } else { return "" }
         },
         "subscriptions" => "subscriptions?part=snippet&mine=true&order=alphabetical&fields=items(snippet(title,resourceId(channelId)))",
+        "feed-lists" => {
+            if key.is_empty() || key.len() > 1249 { return "" }
+            let ids = key.split(",")
+            if ids.len() > 50 { return "" }
+            for id in ids {
+                if !valid_channel(id) { return "" }
+            }
+            "channels?part=contentDetails&id=$key&fields=items(id,contentDetails(relatedPlaylists(uploads)))"
+        },
+        "feed-items" => {
+            if !list_id(key) { return "" }
+            "playlistItems?part=snippet,contentDetails,status&playlistId=$key&fields=items(snippet(title,videoOwnerChannelTitle,channelTitle,resourceId(videoId)),contentDetails(videoId,videoPublishedAt),status(privacyStatus))"
+        },
         "playlists" => "playlists?part=snippet,contentDetails&mine=true&fields=items(id,snippet(title),contentDetails(itemCount))",
         "liked" => "videos?part=snippet&myRating=like&fields=items(id,snippet(title,channelTitle))",
         "playlist" => {

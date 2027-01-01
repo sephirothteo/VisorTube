@@ -41,7 +41,7 @@ const html = (await readFile("web/index.html", "utf8")).replace("__WEB_CLIENT_ID
   return url.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 });
 await writeFile(join(target, "index.html"), html);
-for (const file of ["data/visortube.svg", "data/cover.jpg", "web/app.css", "web/app.mjs", "web/engine.mjs", "web/account.mjs", "web/privacy.html", "web/manifest.webmanifest"]) {
+for (const file of ["data/visortube.svg", "data/cover.jpg", "web/app.css", "web/app.mjs", "web/engine.mjs", "web/account.mjs", "web/feed.mjs", "web/privacy.html", "web/manifest.webmanifest"]) {
   const name = file.split("/").pop();
   await copyFile(file, join(target, name));
   assets.push(name);

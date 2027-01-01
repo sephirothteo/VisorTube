@@ -1,7 +1,7 @@
 Package {
     name: "visortube"
     entry: "visortube.main"
-    version: "0.3.0"
+    version: "0.4.0"
     caps: [.Env, .Stdio, .Process]
     ffi: Ffi {
         symbols: ["gtk_*", "g_*", "gdk_*", "soup_*", "vt_*", "getentropy"]

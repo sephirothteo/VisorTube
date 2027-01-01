@@ -1,0 +1,166 @@
+namespace visortube
+
+fn feed_tabs(win: u64) -> u64 needs { G } {
+    let bar = G.box_new(0, 8)
+    let videos = link_button(win, "subscriptions", c"folder-videos-symbolic", tr(win, "Vídeos", "Videos"), c"quiet")
+    let channels = link_button(win, "sub-channels", c"avatar-default-symbolic", tr(win, "Canales", "Channels"), c"quiet")
+    let refresh = link_button(win, "refresh-feed", c"view-refresh-symbolic", tr(win, "Actualizar", "Refresh"), c"quiet")
+    G.put(win, c"feed-tabs", bar)
+    G.put(win, c"feed-videos", videos)
+    G.put(win, c"feed-channels", channels)
+    G.put(win, c"feed-refresh", refresh)
+    G.append(bar, videos)
+    G.append(bar, channels)
+    G.append(bar, refresh)
+    G.visible(bar, 0)
+    bar
+}
+
+fn show_feed_tabs(win: u64, videos: bool) needs { G } {
+    let selected = G.get(win, if videos { c"feed-videos" } else { c"feed-channels" })
+    let other = G.get(win, if videos { c"feed-channels" } else { c"feed-videos" })
+    G.unstyle(selected, c"quiet")
+    G.style(selected, c"login")
+    G.unstyle(other, c"login")
+    G.style(other, c"quiet")
+    display(G.get(win, c"feed-refresh"), videos)
+    G.visible(G.get(win, c"feed-tabs"), 1)
+}
+
+fn publication_time(win: u64, time: std.time.Timestamp) -> str needs { G } {
+    let date = G.date_local(time.ns / 1000000000)
+    if date != 0 {
+        defer G.date_drop(date)
+        let format = if G.get(win, c"es") == 1 { c"%d/%m/%Y · %H:%M" } else { c"%Y-%m-%d · %H:%M" }
+        if G.date_format(date, format) is .Some(text) {
+            defer G.free(text.as_ptr())
+            return text.to_str() ?? ""
+        }
+    }
+    std.time.format_rfc3339(time)
+}
+
+fn render_feed(win: u64, plan: FeedPlan) needs { G } {
+    let entries = Vec.new<LibraryItem>()
+    for video in plan.rows {
+        let date = publication_time(win, video.published)
+        let name = video.channel.clone()
+        let subtitle = if name.is_empty() { date.clone() } else { "$name   ·   $date" }
+        entries.push(LibraryItem {
+            action: "watch", id: video.id.clone(), title: video.title.clone(), subtitle: move subtitle, uploads: "",
+        })
+    }
+    let index = plan.page
+    let last = index.saturating_sub(1)
+    let next = index + 1
+    let page = LibraryPage {
+        rows: move entries, prev: if index > 0 { "$last" } else { "" }, next: if plan.more { "$next" } else { "" },
+    }
+    populate_account(win, "feed", "", "$index", page)
+    set_text(G.get(win, c"index"), "$next")
+    let skipped = plan.skipped
+    if skipped == 1 {
+        note(win, tr(win, "Más recientes primero · 1 canal sin datos", "Newest first · 1 unavailable channel"), true)
+    } else if skipped > 1 {
+        note(win, tr(win, "Más recientes primero · $skipped canales sin datos", "Newest first · $skipped unavailable channels"), true)
+    } else if !plan.rows.is_empty() {
+        note(win, tr(win, "Suscripciones  ·  Más recientes primero", "Subscriptions  ·  Newest first"), false)
+    } else {
+        note(win, tr(win, "No hay vídeos de tus suscripciones.", "No subscription videos yet."), false)
+    }
+}
+
+// The GTK thread owns the feed. A cancellable identifies a single request
+// group. Each message retains it until its callback, even after sign-out.
+fn drop_feed(win: u64) needs { G } {
+    let run = G.get(win, c"feed-run")
+    if run != 0 {
+        G.cancel(run)
+        G.put(win, c"feed-run", 0)
+    }
+    let state = G.get(win, c"feed-state")
+    if state != 0 {
+        G.put(win, c"feed-state", 0)
+        let _dropped = std.hot.try_box_drop<SubscriptionFeed>(state)
+    }
+}
+
+fn feed_error(win: u64, reason: str) needs { G } {
+    drop_feed(win)
+    connection_error(win, failure_text(win, reason))
+}
+
+fn apply_feed_plan(win: u64, run: u64, plan: FeedPlan) needs { G } {
+    if plan.ready {
+        G.put(win, c"feed-run", 0)
+        busy(win, false)
+        render_feed(win, plan)
+        return
+    }
+    let done = plan.loaded
+    let total = plan.total
+    let message = if total > 0 { tr(win, "Leyendo vídeos · $done de $total canales", "Loading videos · $done of $total channels") }
+        else { tr(win, "Cargando tus suscripciones…", "Loading your subscriptions…") }
+    note(win, message, false)
+    for task in plan.requests {
+        if task.url.is_empty() { feed_error(win, ""); return }
+        let msg = provide { std.mem.Arena } { G.message(c"GET", z(task.url)) }
+        if msg == 0 { feed_error(win, ""); return }
+        account_headers(win, msg, true)
+        G.put(msg, c"owner", G.retain(win))
+        G.put(msg, c"feed-run", G.retain(run))
+        G.put(msg, c"stream-index", task.index)
+        G.send(G.get(win, c"api-session"), msg, 0, run, G.feed_response_fn().raw(), msg)
+    }
+}
+
+@c_fn("vt_feed_response")
+pub fn feed_response(session: u64, result: u64, msg: u64) needs { G } {
+    let win = G.get(msg, c"owner")
+    let run = G.get(msg, c"feed-run")
+    defer G.unref(win)
+    defer G.unref(run)
+    defer G.unref(msg)
+    let data = G.receive(session, result, 0)
+    defer { if data != 0 { G.bytes_drop(data) } }
+    if G.get(win, c"closed") != 0 || G.get(win, c"feed-run") != run || !connected(win) { return }
+    let status = G.status(msg)
+    if status == 401 {
+        sign_out(win)
+        note(win, tr(win, "Google ha cerrado la sesión. Vuelve a conectar.", "Google ended this session. Please reconnect."), true)
+        return
+    }
+    let body = if data != 0 && G.bytes_size(data) <= 2097152 { read_output(data) } else { "" }
+    let index = G.get(msg, c"stream-index")
+    let state = G.get(win, c"feed-state")
+    let plan = std.hot.try_with_box_mut<SubscriptionFeed, Option<FeedPlan>>(state, { mut f =>
+        if accept_feed_response(mut f, index, status, body) { .Some(feed_plan(mut f)) } else { .None }
+    }) ?? .None
+    if plan is .Some(work) { apply_feed_plan(win, run, work) }
+    else { feed_error(win, if status == 429 { "rateLimitExceeded" } else { api_error(body) ?? "" }) }
+}
+
+fn show_feed(win: u64, token: str) needs { G } {
+    let page = std.num.parse_u64(token) ?? 0
+    if G.get(win, c"feed-state") == 0 {
+        let .Ok(key) = std.hot.try_box_new(new_feed()) else { feed_error(win, ""); return }
+        G.put(win, c"feed-state", key)
+    }
+    let key = G.get(win, c"feed-state")
+    let plan = std.hot.try_with_box_mut<SubscriptionFeed, FeedPlan>(key, { mut f =>
+        f.page = std.num.min(page, f.order.len() / FEED_SIZE)
+        feed_plan(mut f)
+    })
+    let .Some(work) = plan else { feed_error(win, ""); return }
+    let run = G.cancellable()
+    G.own(win, c"feed-run", run, G.unref_fn().raw())
+    busy(win, true)
+    if !work.ready {
+        clear_rows(win)
+        set_compact(win, true)
+        G.visible(G.get(win, c"empty"), 0)
+        show_feed_tabs(win, true)
+        remember(win, c"view", "feed")
+    }
+    apply_feed_plan(win, run, work)
+}
