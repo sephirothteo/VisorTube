@@ -39,6 +39,14 @@ jobs:
         run: |
           blood --version
           make check test all test-ui
+      - name: Test the web app in Chromium, Firefox and WebKit
+        if: matrix.arch == 'x86_64'
+        run: |
+          sudo apt-get install -y --no-install-recommends lld librsvg2-bin
+          npm install --prefix "$RUNNER_TEMP/web" --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          export NODE_PATH="$RUNNER_TEMP/web/node_modules"
+          node "$NODE_PATH/playwright/cli.js" install --with-deps chromium firefox webkit
+          make test-browser
       - name: Verify a staged install and removal
         run: |
           export DESTDIR="$RUNNER_TEMP/package" PREFIX=/usr

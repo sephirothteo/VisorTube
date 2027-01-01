@@ -3,7 +3,7 @@ PYTHON ?= python3
 PREFIX ?= $(HOME)/.local
 TARGET := build/visortube
 
-.PHONY: all check test test-ui install uninstall clean
+.PHONY: all check test test-ui install uninstall clean site test-site test-browser
 all: $(TARGET)
 
 build/cover.c: data/cover.jpg tools/cover.py
@@ -37,3 +37,12 @@ uninstall:
 
 clean:
 	rm -f "$(TARGET)" build/cover.c
+
+site:
+	BLOOD="$(BLOOD)" node tools/site.mjs
+
+test-site: site
+	node tests/site.mjs
+
+test-browser: test-site
+	node tests/browser.mjs

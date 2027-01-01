@@ -3,19 +3,27 @@
 [![Linux](https://github.com/sephirothteo/VisorTube/actions/workflows/linux.yml/badge.svg)](https://github.com/sephirothteo/VisorTube/actions/workflows/linux.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-ff7040)](LICENSE)
 
-Search YouTube, explore channels and playlists, and choose where to watch. VisorTube is built with [Blood](https://github.com/anomalyco/blood) and GTK 4. It supports English and Spanish.
+Search YouTube, explore channels and playlists, and choose where to watch. The GTK 4 desktop app and installable web app share a URL parser written in [Blood](https://github.com/anomalyco/blood). It supports English and Spanish.
 
-[Download the latest release](https://github.com/sephirothteo/VisorTube/releases/latest) · [Keyboard shortcuts](#keyboard-shortcuts) · [Build from source](#build-from-source)
+[Open the web app](https://sephirothteo.github.io/VisorTube/) · [Download for Linux](https://github.com/sephirothteo/VisorTube/releases/latest) · [Keyboard shortcuts](#keyboard-shortcuts) · [Build from source](#build-from-source)
 
 ![VisorTube cover art featuring a listener wearing headphones at sunset](data/cover.jpg)
 
-## Watch a video
+## Use VisorTube on your device
+
+Open the [web app](https://sephirothteo.github.io/VisorTube/) in a modern browser on Windows, macOS, Linux, ChromeOS, Android or iOS. Use **Install VisorTube** where supported. On an iPhone or iPad, open the site in Safari and use **Share → Add to Home Screen**. You can also use it in a regular browser tab.
+
+Paste a video or playlist link to use the embedded YouTube player, or choose **YouTube** to open links with your browser profile. Searches, channel links and external library shortcuts open on YouTube. The app interface can load offline after the first visit. Videos and account data need an internet connection.
+
+**Connect** uses Google Identity Services when the site operator has registered a Google web client. Grant read-only access to see your channel, subscriptions, uploads, playlists and liked videos. Each tab keeps its own temporary session. In a deployment without a client ID, use the library links to open these pages on YouTube. See [Privacy and terms](https://sephirothteo.github.io/VisorTube/privacy.html).
+
+## Watch a video on Linux
 
 Type a search or paste a YouTube video, channel or playlist link. Browse up to 20 results per page. Each row has a copy button and an option to open the video on YouTube. When channel information is available, the profile button shows more from that channel.
 
 Choose **mpv** for local playback without an account. Choose **YouTube** to watch with your browser profile, leave comments or save a video. VisorTube remembers the player you select.
 
-## Use your YouTube account
+## Use your browser account on Linux
 
 Select **Sign in** to open Google in your browser. Use **Switch account** to choose a different account or channel. Personal views open on the official YouTube site. Chromium-based browsers can display them in a dedicated window.
 
@@ -74,6 +82,12 @@ make install
 
 Use `make BLOOD=/path/to/blood` to select the compiler. The default installation prefix is `~/.local`. The Makefile accepts `PREFIX` and `DESTDIR`. Run `make uninstall` with the same prefix to remove the installed files.
 
+## Build the web app
+
+Install Node.js 22 or later, Make, the same Blood compiler, LLD and `rsvg-convert`. Run `make test-site` and serve `build/site` over HTTPS or localhost. This builds the shared Blood routing code as WebAssembly. The output is static and can live under a subdirectory.
+
+For account access, enable YouTube Data API v3 and register the exact site's origin with a Google OAuth **Web application** client. Set `VISORTUBE_WEB_CLIENT_ID` to its public client ID at build time. Never include client secrets in the web build. During OAuth testing only explicitly authorized testers can connect.
+
 ## Command line
 
 ```sh
@@ -88,7 +102,7 @@ visortube --help
 
 ## Privacy
 
-Your browser handles the Google sign-in and stores the session. VisorTube never imports cookies or passwords. It saves the player choice in `visortube/player.ini` in the user configuration directory. It does not keep a local search or playback history.
+Your browser handles Google account selection. The web app stores only language, playback preferences, player consent and static files on the device. It keeps temporary Google access in memory. VisorTube never imports cookies or passwords. It saves the player choice in `visortube/player.ini` in the user configuration directory. It does not keep a local search or playback history.
 
 Public searches and channel or playlist requests use yt-dlp. Thumbnails come from `i.ytimg.com`. The local player receives a canonical video URL. Videos that require a signed-in account may fail in mpv. Use **Watch on YouTube** to open those in your browser. YouTube and browser history settings apply there.
 
@@ -96,6 +110,8 @@ Public searches and channel or playlist requests use yt-dlp. Thumbnails come fro
 
 `make check` runs the compiler checks, linter and desktop entry validation. `make test` runs the suite in the Blood VM and as native code. `make test-ui` checks search, cancellation, account links, keyboard controls and player selection across restarts. It uses an isolated X server and local substitutes for the browser, yt-dlp and mpv.
 
-The UI tests require Bash, D-Bus, Xvfb, xauth, xdotool and desktop-file-utils. See [the Linux workflow](.github/workflows/linux.yml) for the full setup.
+The web tests in `make test-browser` use Playwright with Chromium, Firefox and WebKit. They use simulated Google consent and YouTube API responses. No Google account is required.
+
+The desktop UI tests require Bash, D-Bus, Xvfb, xauth, xdotool and desktop-file-utils. See [the Linux workflow](.github/workflows/linux.yml) for the full setup.
 
 [MIT license](LICENSE)

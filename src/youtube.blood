@@ -1,41 +1,5 @@
 namespace visortube
 
-// A destination is a built-in page, a validated public ID or an encoded
-// query. Never pass pasted URLs, cookie files or account data to a browser.
-fn youtube_page(page: str) -> str {
-    let path = match page {
-        "home" => "/",
-        "login" => "/signin?next=%2Ffeed%2Fyou",
-        "switch" => "/channel_switcher",
-        "account" => "/account",
-        // This is the signed-in You tab with the "View channel" control.
-        // /my_channel is a public vanity URL belonging to somebody else.
-        "channel" => "/feed/you",
-        "subscriptions" => "/feed/subscriptions",
-        "channels" => "/feed/channels",
-        "history" => "/feed/history",
-        "playlists" => "/feed/playlists",
-        "later" => "/playlist?list=WL",
-        "liked" => "/playlist?list=LL",
-        "shorts" => "/shorts/",
-        "live" => "/live",
-        "notifications" => "/account_notifications",
-        "privacy" => "/account_privacy",
-        "upload" => "/upload",
-        "studio" => return "https://studio.youtube.com/",
-        "videos" => "/my_videos",
-        "music" => return "https://music.youtube.com/",
-        _ => return "",
-    }
-    "https://www.youtube.com$path"
-}
-
-fn youtube_search(query: str) -> str {
-    let url = "https://www.youtube.com/results?search_query="
-    std.url.encode_component(mut url, query)
-    url
-}
-
 fn supports_app(name: str) -> bool {
     let names: Vec<str> = ["brave", "brave-browser", "google-chrome-stable", "google-chrome",
         "chromium", "chromium-browser", "microsoft-edge", "vivaldi"]

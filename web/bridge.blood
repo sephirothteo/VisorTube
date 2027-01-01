@@ -1,0 +1,11 @@
+namespace visortube
+
+@export("vt_route")
+pub fn route(action: bool, input: [u8], mut out: [u8]) -> u32 {
+    if input.len() > 1024 { return 0 }
+    let text = std.text.from_utf8_slice(input) ?? ""
+    let url = if action { youtube_page(text) } else { web_target(request(text)) }
+    if url.len() > out.len() { return 0 }
+    for i in 0..url.len() { out[i] = url.byte(i) }
+    url.len().to_u32()
+}
